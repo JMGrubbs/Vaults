@@ -1,18 +1,10 @@
-import json
-
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from api.v1.api import api_router
 from cache.redis import redis_manager
-from core.config import settings
 from middleware.request_id import RequestIDMiddleware
-
-
-def _cors_origins() -> list[str]:
-    raw_origins = settings.cors_origins.strip()
-    return raw_origins.split(",")
 
 
 @asynccontextmanager
@@ -31,7 +23,7 @@ app = FastAPI(
 app.add_middleware(RequestIDMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_cors_origins(),
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
