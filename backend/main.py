@@ -12,26 +12,7 @@ from middleware.request_id import RequestIDMiddleware
 
 def _cors_origins() -> list[str]:
     raw_origins = settings.cors_origins.strip()
-    if not raw_origins:
-        return []
-
-    if raw_origins.startswith("["):
-        try:
-            parsed_origins = json.loads(raw_origins)
-        except json.JSONDecodeError as exc:
-            raise ValueError("CORS_ORIGINS must be CSV or a JSON array") from exc
-        if not isinstance(parsed_origins, list) or not all(
-            isinstance(origin, str) for origin in parsed_origins
-        ):
-            raise ValueError("CORS_ORIGINS JSON value must be an array of strings")
-        origins = parsed_origins
-    else:
-        origins = raw_origins.split(",")
-
-    normalized_origins = [origin.strip() for origin in origins if origin.strip()]
-    if "*" in normalized_origins:
-        raise ValueError("CORS_ORIGINS must contain explicit browser origins")
-    return normalized_origins
+    return raw_origins.split(",")
 
 
 @asynccontextmanager
