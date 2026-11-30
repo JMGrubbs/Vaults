@@ -39,6 +39,16 @@ class CredentialedCorsTests(unittest.TestCase):
         self.assertNotIn("*", cors_middleware.kwargs["allow_origins"])
         self.assertTrue(cors_middleware.kwargs["allow_credentials"])
 
+    def test_cors_rejects_wildcard_for_credentialed_requests(self) -> None:
+        with patch.object(settings, "cors_origins", "*"):
+            with self.assertRaises(ValueError):
+                _cors_origins()
+
+    def test_cors_rejects_non_origin_urls(self) -> None:
+        with patch.object(settings, "cors_origins", "https://example.test/path"):
+            with self.assertRaises(ValueError):
+                _cors_origins()
+
 
 if __name__ == "__main__":
     unittest.main()

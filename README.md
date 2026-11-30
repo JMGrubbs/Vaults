@@ -13,9 +13,9 @@ For a detailed repository and runtime map, see [`APP_STRUCTURE_BLUEPRINT.md`](AP
 - **Database:** PostgreSQL 17 with SQLAlchemy 2 and Alembic.
 - **Cache:** Redis 7.4 for the revoked-token cache.
 - **Authentication:** HS256 JWTs, `pwdlib` password hashing, and an HttpOnly browser cookie.
-- **Runtime:** Docker Compose publishes the frontend on `5175`, API on `8002`, and PostgreSQL on `5434`.
+- **Runtime:** Docker Compose publishes the frontend on `5175` by default (override with `VAULTS_FRONTEND_PORT`), API on `8002`, and PostgreSQL on `5434`.
 
-The browser calls the API URL configured by `VITE_AUTH_SERVICE_BACKEND_URL` with credentials enabled. CORS is currently hard-coded to `*` in `backend/main.py`; no environment-backed CORS setting is wired into the middleware.
+The browser calls the API URL configured by `VITE_AUTH_SERVICE_BACKEND_URL` with credentials enabled. The API uses an explicit, credentialed CORS allowlist. The initial list comes from `backend/.env` and is persisted to `auth.allowed_origins`; subsequent startups use the active database rows.
 
 ## Configure
 
@@ -57,7 +57,7 @@ docker compose up -d
 docker compose ps
 ```
 
-- Vaults frontend: <http://localhost:5175>
+- Vaults frontend: <http://localhost:5175> (or the port configured by `VAULTS_FRONTEND_PORT`)
 - API docs: <http://localhost:8002/docs>
 - Health: <http://localhost:8002/api/v1/health>
 - PostgreSQL: `localhost:5434`
@@ -93,10 +93,12 @@ registration with request ID, route, method, timestamp, IP address, and user
 agent metadata. Tokens and email addresses are stored only as SHA-256
 fingerprints; passwords, cookies, and raw JWTs are never written to the table.
 
-Credentialed CORS is restricted to the comma-separated origins in
-`CORS_ORIGINS`; the example includes both local frontend ports and the Vaults
-host. Production deployments should replace the example list with their exact
-browser origins.
+Credentialed CORS is restricted to the active origins in `auth.allowed_origins`.
+On the first startup after migration, the comma-separated `CORS_ORIGINS` value
+in `backend/.env` bootstraps that table. The current approved production
+origins are `dvaults.johnmgrubbs.io`, `dwatchtower.johnmgrubbs.io`,
+`dscrappy.johnmgrubbs.io`, and `ddd-backend.johnmgrubbs.io`. A database change
+takes effect on the next API startup; wildcard origins are rejected.
 
 ## API Snapshot
 
@@ -104,7 +106,7 @@ All application routes are mounted below `/api/v1`.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| `GET` | `/health`, `/health/ready`, `/health/live` | Process status; readiness is currently a static response. |
+| `GET` | `/health`, `/health/ready`, `/health/live` | Process status, dependency-aware readiness, and liveness timestamp. |
 | `POST` | `/vault/auth/register` | Register a Vault account. |
 | `POST` | `/vault/auth/login` | Validate credentials and set the Vault session cookie. |
 | `GET` | `/vault/auth/me`, `/vault/auth/token-check`, `/vault/auth/is-admin` | Read or validate the cookie-authenticated Vault session. |

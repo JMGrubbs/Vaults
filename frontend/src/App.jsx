@@ -10,126 +10,69 @@ import Unauthorized from "./pages/Unauthorized";
 import UserPage from "./pages/UserPage";
 import AppManagment from "./pages/AppManagment";
 
+function ServiceError({ message }) {
+  return (
+    <main className="flex min-h-[calc(100vh-4.5rem)] items-center justify-center px-6 py-16">
+      <section className="w-full max-w-lg border border-rose-400/20 bg-slate-900/80 p-8 text-left shadow-2xl shadow-black/20">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-rose-300">Configuration error</p>
+        <h1 className="mt-3 text-2xl font-semibold text-white">The account service is unavailable</h1>
+        <p className="mt-3 text-sm leading-6 text-slate-400">{message}</p>
+      </section>
+    </main>
+  );
+}
+
 export default function App() {
-  const { user, logout, isAuthenticated, authLoading } = useAuth();
+  const { user, logout, isAuthenticated, authLoading, authError } = useAuth();
 
   if (authLoading) {
-    return <div>Loading...</div>;
+    return <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">Loading your account…</div>;
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      {/* Navigation Bar */}
-      <nav className="bg-white dark:bg-gray-800 shadow-lg border-b border-gray-200 dark:border-gray-700">
-        <div className="mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            {/* Logo/Brand */}
-            <div className="flex min-w-0 items-center gap-8">
-              <div className="flex shrink-0 items-center">
-                {isAuthenticated ? (
-                <>
-                  <Link
-                    to="/about"
-                    className="text-xl font-bold text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 transition-colors"
-                    >
-                    Vaults
-                  </Link>
-                </>
-              ) : (
-                <Link
-                  to="/about"
-                  className="text-xl font-bold text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 transition-colors"
-                >
-                 Vaults
-                </Link>
-                )}
-              </div>
-
-              {/* Navigation Links */}
-              <div className="hidden min-w-0 items-center space-x-2 md:flex">
-                {isAuthenticated ? (
-                  <>
-                    <Link
-                      to="/apps"
-                      className="text-gray-700 dark:text-gray-300 hover:text-purple-600 dark:hover:text-purple-400 px-3 py-2 rounded-md text-sm font-medium transition-colors"
-                      >
-                      Apps
-                    </Link>
-                    <Link
-                      to="/about"
-                      className="text-gray-700 dark:text-gray-300 hover:text-purple-600 dark:hover:text-purple-400 px-3 py-2 rounded-md text-sm font-medium transition-colors"
-                      >
-                      About
-                    </Link>
-                  </>
-              ) : (
-                  <Link
-                    to="/about"
-                    className="text-gray-700 dark:text-gray-300 hover:text-purple-600 dark:hover:text-purple-400 px-3 py-2 rounded-md text-sm font-medium transition-colors"
-                  >
-                    About
-                  </Link>
-                )}
-              </div>
-            </div>
-
-            {/* User Menu */}
-            <div className="flex items-center space-x-4">
-              {isAuthenticated ? (
-                <div className="flex items-center space-x-3">
-                  <Link
-                    to="/user"
-                    className="rounded-md px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 hover:text-purple-600 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-purple-400"
-                  >
-                    Welcome, {user}
-                  </Link>
-                  <button
-                    onClick={logout}
-                    className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <Link
-                    to="/auth/login"
-                    className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors"
-                  >
-                    Login
-                  </Link>
-                  <Link
-                    to="/auth/register"
-                    className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors"
-                  >
-                    Register
-                  </Link>
-                </>
-              )}
+    <div className="min-h-screen bg-slate-950 text-slate-200">
+      <header className="border-b border-white/10 bg-slate-950/90 backdrop-blur">
+        <nav aria-label="Primary navigation" className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-8">
+            <Link to="/about" className="shrink-0 text-lg font-semibold tracking-tight text-white hover:text-blue-300">Vaults</Link>
+            <div className="hidden items-center gap-1 md:flex">
+              {isAuthenticated && <Link to="/apps" className="px-3 py-2 text-sm text-slate-400 hover:text-white">Apps</Link>}
+              <Link to="/about" className="px-3 py-2 text-sm text-slate-400 hover:text-white">About</Link>
             </div>
           </div>
-        </div>
-      </nav>
-
-      {/* Main Content */}
-      <main className="flex-1">
-        <Routes>
-          <Route path="auth" element={<UserLayout />}>
-            <Route path="login" element={<Login />} />
-            <Route path="register" element={<RegisterUser />} />
-          </Route>
-
-          <Route element={<ProtectedRoute />}>
-            <Route path="/user" element={<UserPage />} />
-            <Route path="/apps" element={<AppManagment />} />
-          </Route>
-
-          <Route path="/home" element={<Home />} />
-          <Route path="/about" element={<About />} />
-          <Route path="/unauthorized" element={<Unauthorized />} />
-          <Route path="*" element={<Navigate to="/about" replace />} />
-        </Routes>
-      </main>
+          <div className="flex items-center gap-2">
+            {isAuthenticated ? (
+              <>
+                <Link to="/user" className="hidden max-w-48 truncate px-3 py-2 text-sm text-slate-400 hover:text-white sm:block">{user}</Link>
+                <button type="button" onClick={logout} className="border border-white/15 px-3.5 py-2 text-sm font-medium text-slate-200 hover:border-rose-300/40 hover:bg-rose-400/10 hover:text-rose-200">Log out</button>
+              </>
+            ) : (
+              <>
+                <Link to="/auth/login" className="px-3.5 py-2 text-sm font-medium text-slate-300 hover:text-white">Sign in</Link>
+                <Link to="/auth/register" className="bg-blue-500 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-400">Create account</Link>
+              </>
+            )}
+          </div>
+        </nav>
+      </header>
+      {authError && !isAuthenticated && !window.location.pathname.startsWith("/auth/") ? <ServiceError message={authError} /> : (
+        <main>
+          <Routes>
+            <Route path="auth" element={<UserLayout />}>
+              <Route path="login" element={<Login />} />
+              <Route path="register" element={<RegisterUser />} />
+            </Route>
+            <Route element={<ProtectedRoute />}>
+              <Route path="/user" element={<UserPage />} />
+              <Route path="/apps" element={<AppManagment />} />
+            </Route>
+            <Route path="/home" element={<Home />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/unauthorized" element={<Unauthorized />} />
+            <Route path="*" element={<Navigate to="/about" replace />} />
+          </Routes>
+        </main>
+      )}
     </div>
   );
 }

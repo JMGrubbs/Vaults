@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, Link } from "react-router";
+import { Link, Navigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 
 export default function CreateUser() {
@@ -10,27 +10,19 @@ export default function CreateUser() {
   const [isLoading, setIsLoading] = useState(false);
   const { createUser, isAuthenticated, authError } = useAuth();
 
-  if (isAuthenticated) {
-    return <Navigate to="/user" replace />;
-  }
+  if (isAuthenticated) return <Navigate to="/user" replace />;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError("");
-    setIsLoading(true);
-
-    // Validation
     if (password !== confirmPassword) {
-      setError("Passwords don't match");
-      setIsLoading(false);
+      setError("Passwords do not match.");
       return;
     }
-
+    setIsLoading(true);
     try {
       const result = await createUser({ email, password });
-      if (!result.ok) {
-        setError(result.error);
-      }
+      if (!result.ok) setError(result.error);
     } finally {
       setIsLoading(false);
     }
@@ -39,109 +31,18 @@ export default function CreateUser() {
   const displayedError = error || authError;
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-br from-purple-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 flex items-center justify-center px-4">
-      <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-8">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            Register Account
-          </h1>
-          <p className="text-gray-600 dark:text-gray-300">
-            Sign up for a new account
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {displayedError && (
-            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 px-4 py-3 rounded-lg">
-              {displayedError}
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="email"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-            >
-              Email
-            </label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="w-full px-4 py-3 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
-              placeholder="you@example.com"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-            >
-              Password
-            </label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full px-4 py-3 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
-              placeholder="Enter your password"
-            />
-            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-              Use at least 8 characters with a letter, number, and special character.
-            </p>
-          </div>
-
-          <div>
-            <label
-              htmlFor="confirmPassword"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-            >
-              Confirm Password
-            </label>
-            <input
-              id="confirmPassword"
-              name="confirmPassword"
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-              className="w-full px-4 py-3 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
-              placeholder="Confirm your password"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full py-3 px-4 bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 disabled:from-gray-400 disabled:to-gray-500 text-white font-semibold rounded-lg transition-all duration-200 transform hover:scale-105 disabled:transform-none focus:outline-none focus:ring-4 focus:ring-purple-200 dark:focus:ring-purple-800"
-          >
-            {isLoading ? "Creating Account..." : "Create Account"}
-          </button>
+    <main className="flex min-h-[calc(100vh-4.5rem)] items-center justify-center px-4 py-12 sm:px-6">
+      <section className="w-full max-w-md border border-white/10 bg-slate-900/80 p-7 shadow-2xl shadow-black/20 sm:p-9">
+        <div className="mb-8"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Vaults account</p><h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">Create your account</h1><p className="mt-2 text-sm text-slate-400">One identity for your connected applications.</p></div>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {displayedError && <div role="alert" className="border border-rose-400/25 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{displayedError}</div>}
+          <div><label htmlFor="email" className="mb-2 block text-sm font-medium text-slate-300">Email</label><input id="email" name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required className="w-full border border-white/15 bg-slate-950 px-3.5 py-3 text-sm text-white placeholder:text-slate-600 focus:border-blue-400 focus:outline-none" placeholder="you@example.com" /></div>
+          <div><label htmlFor="password" className="mb-2 block text-sm font-medium text-slate-300">Password</label><input id="password" name="password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required className="w-full border border-white/15 bg-slate-950 px-3.5 py-3 text-sm text-white placeholder:text-slate-600 focus:border-blue-400 focus:outline-none" placeholder="At least 8 characters" /><p className="mt-2 text-xs text-slate-500">Use at least 8 characters with a mix of letters, numbers, and symbols.</p></div>
+          <div><label htmlFor="confirmPassword" className="mb-2 block text-sm font-medium text-slate-300">Confirm password</label><input id="confirmPassword" name="confirmPassword" type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required className="w-full border border-white/15 bg-slate-950 px-3.5 py-3 text-sm text-white placeholder:text-slate-600 focus:border-blue-400 focus:outline-none" placeholder="Repeat your password" /></div>
+          <button type="submit" disabled={isLoading} className="w-full bg-blue-500 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-400 disabled:cursor-wait disabled:opacity-60">{isLoading ? "Creating account…" : "Create account"}</button>
         </form>
-
-        <div className="mt-6 text-center">
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            Already have an account?{" "}
-            <Link
-              to="/auth/login"
-              className="text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 font-medium transition-colors"
-            >
-              Sign in here
-            </Link>
-          </p>
-        </div>
-      </div>
-    </div>
+        <p className="mt-7 text-sm text-slate-500">Already registered? <Link to="/auth/login" className="font-medium text-blue-300 hover:text-blue-200">Sign in</Link></p>
+      </section>
+    </main>
   );
 }

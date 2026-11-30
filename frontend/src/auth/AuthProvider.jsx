@@ -7,7 +7,12 @@ import {
   useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { SESSION_EXPIRED_EVENT, api, notifySessionExpired } from "../services/api";
+import {
+  SESSION_EXPIRED_EVENT,
+  api,
+  apiConfigError,
+  notifySessionExpired,
+} from "../services/api";
 
 import { loginUser, registerUser, logoutUser } from "../services/AuthService";
 import { getCurrentUser } from "../services/User";
@@ -164,17 +169,24 @@ export function AuthProvider({ children }) {
   }, [handleSessionExpired]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const loadCurrentUser = async () => {
       try {
+        if (apiConfigError) {
+          setAuthError(apiConfigError);
+          return;
+        }
+
         setAuthError(null);
 
-        const response = await getCurrentUser();
+        const response = await getCurrentUser({ signal: controller.signal });
         if (response.username) {
           setUser(response.username);
         } else {
           setUser(null);
         }
-      } catch {
+      } catch (error) {
+        if (error?.code === "ERR_CANCELED") return;
         setUser(null);
       } finally {
         setAuthLoading(false);
@@ -182,6 +194,7 @@ export function AuthProvider({ children }) {
     };
 
     loadCurrentUser();
+    return () => controller.abort();
   }, []);
 
   const value = useMemo(

@@ -1,12 +1,14 @@
-FROM node:20-alpine
+FROM node:20-bookworm-slim
 
 WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm install
+RUN npm ci
 
 COPY . .
+
+RUN test -x node_modules/.bin/vite && test -x node_modules/.bin/eslint
 
 EXPOSE 5173
 

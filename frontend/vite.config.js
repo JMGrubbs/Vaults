@@ -7,6 +7,12 @@ export default defineConfig({
   server: {
     port: 5173,
     host: "0.0.0.0",
-    allowedHosts: ["dvaults.johnmgrubbs.io", "vaults.johnmgrubbs.io"],
+    allowedHosts: [
+      "dvaults.johnmgrubbs.io",
+      "dwatchtower.johnmgrubbs.io",
+      "dscrappy.johnmgrubbs.io",
+      "ddd-backend.johnmgrubbs.io",
+      "vaults.johnmgrubbs.io",
+    ],
   },
 });

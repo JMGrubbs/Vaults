@@ -79,7 +79,7 @@ auth-service/
 ```text
 Browser
   |
-  | http://localhost:5175
+  | http://localhost:5175 (configurable)
   v
 React/Vite frontend :5173
   |
@@ -98,7 +98,8 @@ FastAPI API :8000  <------ internal callers use a legacy token response
                     - auth.alembic_version
 ```
 
-Compose publishes the frontend on host port `5175`, the API on `8002`, and
+Compose publishes the frontend on host port `5175` by default (configurable with
+`VAULTS_FRONTEND_PORT`), the API on `8002`, and
 PostgreSQL on `5434`. Redis is reachable only on the Compose network as
 `db-cache`. Containers must use Compose service names rather than host
 `localhost` addresses.
@@ -123,7 +124,7 @@ PostgreSQL on `5434`. Redis is reachable only on the Compose network as
 | `postgres` | `postgres:17-alpine` | `5434:5432` | `postgres_data` plus the read-only initialization script | Initializes the configured role, database, and `auth` schema on a new data volume; health checked with `pg_isready`. |
 | `postgres-init` | `postgres:17-alpine` | None | Read-only initialization script | Reconciles the application role from the backend `DATABASE_URL` after PostgreSQL is healthy, including for existing data volumes. |
 | `api` | `backend/Dockerfile` | `8002:8000` | Bind mounts `./backend:/app` | Waits for PostgreSQL and Redis, runs Alembic, then starts reload-mode Uvicorn. |
-| `frontend` | `frontend/Dockerfile` | `5175:5173` | Source bind mount plus `node_modules` volume | Starts the Vite development server after the API container starts. |
+| `frontend` | `frontend/Dockerfile` | `${VAULTS_FRONTEND_PORT:-5175}:5173` | Self-contained image | Starts the Vite development server after the API is healthy. |
 
 ```text
 postgres healthy ----> postgres-init completed ----+
@@ -131,8 +132,11 @@ db-cache healthy -----------------------------------+----> api started ----> fro
 ```
 
 The API lifespan opens a shared Redis connection and verifies it with `PING`.
-Failure to connect prevents API startup. Migrations run before Uvicorn, but the
-health and readiness routes do not query PostgreSQL or Redis.
+Failure to connect prevents API startup. Migrations run before Uvicorn. The
+startup sequence loads active rows from `auth.allowed_origins` into the
+credentialed CORS middleware and bootstraps that table from `CORS_ORIGINS` when
+it is empty. Readiness verifies PostgreSQL and Redis and returns `503` when a
+dependency is unavailable.
 
 The PostgreSQL image processes `postgres/init-db.sh` while initializing an
 empty data directory. Compose also runs it through a one-shot `postgres-init`
@@ -171,7 +175,7 @@ Every route below is prefixed with `/api/v1`.
 | Method | Route | Handler | Authentication | Purpose |
 | --- | --- | --- | --- | --- |
 | `GET` | `/health` | `health_check` | None | Returns a basic process status. |
-| `GET` | `/health/ready` | `readiness_check` | None | Returns a static ready status. |
+| `GET` | `/health/ready` | `readiness_check` | None | Verifies PostgreSQL and Redis before reporting ready. |
 | `GET` | `/health/live` | `liveness_check` | None | Returns alive status and a UTC timestamp. |
 | `POST` | `/vault/auth/register` | `register_route` | None | Registers a normalized email/password account for Vault. |
 | `POST` | `/vault/auth/login` | `login_route` | Credentials in body | Issues the Vault browser cookie and returns the username. |
@@ -370,7 +374,8 @@ backend `DATABASE_URL` when local files are created.
 
 Important current details:
 
-- CORS reads the comma-separated `CORS_ORIGINS` setting and enables credentials
+- CORS uses the active database origin list, bootstrapped from `CORS_ORIGINS`,
+  and enables credentials
   only for those exact origins.
 - OAuth client, timeout, and rate-limit settings have no active route consumers.
 
@@ -395,9 +400,9 @@ modules are foundations for future work, not an active OAuth contract.
 `X-Request-ID` response header. It does not honor an incoming request ID or add
 the value to structured logs.
 
-CORS currently allows all origins, methods, and headers while also enabling
-credentials. Production work should replace this with an environment-derived
-explicit origin list and browser verification.
+CORS uses an explicit active origin list loaded from `auth.allowed_origins`,
+with `CORS_ORIGINS` in `backend/.env` used only to bootstrap an empty table.
+Credentialed requests are enabled for those origins.
 
 `backend/middleware/auth.py`, `cors.py`, and `logging.py` are empty placeholders.
 
@@ -435,10 +440,11 @@ application-token namespace.
 - Complete or remove the unfinished OAuth/PKCE surface. A completed flow needs
   registered-client parsing, exact redirect matching, required `state`, PKCE
   `S256`, one-time code routes, integration tests, and a working client flow.
-- Replace wildcard CORS with explicit environment-driven origins.
+- Keep the explicit database-backed CORS allowlist synchronized with the
+  approved browser origins.
 - Decide whether to migrate internal callers from the custom `token` header to
   standard bearer authentication; preserve compatibility during a transition.
-- Make readiness probe PostgreSQL and Redis instead of returning a constant.
+- Keep readiness probes for PostgreSQL and Redis healthy before routing traffic.
 - Restore durable revocations from PostgreSQL into Redis during startup, or
   document a different cache-recovery strategy.
 - Replace connected-app, permissions, activity, and profile placeholders with

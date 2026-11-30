@@ -41,12 +41,14 @@ export default function UserPage() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
     const fetchUserData = async () => {
       try {
-        const data = await getCurrentUser();
+        const data = await getCurrentUser({ signal: controller.signal });
         if (active) setApiData(data);
       } catch (error) {
+        if (error?.code === "ERR_CANCELED") return;
         if (active) setApiError(error?.response?.data?.detail || "Profile details could not be refreshed.");
       } finally {
         if (active) setApiLoading(false);
@@ -56,6 +58,7 @@ export default function UserPage() {
     fetchUserData();
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
