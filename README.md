@@ -15,7 +15,7 @@ For a detailed repository and runtime map, see [`APP_STRUCTURE_BLUEPRINT.md`](AP
 - **Authentication:** HS256 JWTs, `pwdlib` password hashing, and an HttpOnly browser cookie.
 - **Runtime:** Docker Compose publishes the frontend on `5175` by default (override with `VAULTS_FRONTEND_PORT`), API on `8002`, and PostgreSQL on `5434`.
 
-The browser calls the API URL configured by `VITE_AUTH_SERVICE_BACKEND_URL` with credentials enabled. The API uses an explicit, credentialed CORS allowlist. The initial list comes from `backend/.env` and is persisted to `auth.allowed_origins`; subsequent startups use the active database rows.
+The browser calls the API URL configured by `VITE_AUTH_SERVICE_BACKEND_URL` with credentials enabled. The API uses an explicit, credentialed CORS allowlist loaded from `auth.allowed_origins`.
 
 ## Configure
 
@@ -47,6 +47,23 @@ every startup. That service reads the application role, password, and database
 from the backend `DATABASE_URL`, reconciles the role password, and must finish
 successfully before the API runs migrations. This keeps existing data volumes
 compatible when application database credentials change.
+
+The API image entrypoint runs `alembic upgrade head` before starting Uvicorn.
+This applies pending migrations during every API deployment, whether the image
+is started through Compose or by another container runtime.
+
+The production frontend image builds the Vite bundle during the image build and
+serves the resulting files with Nginx. Set the public
+`VITE_AUTH_SERVICE_BACKEND_URL` build argument to the API URL used by the
+deployed browser; the image default and GitHub Actions environment-variable
+fallback are `https://dauth.johnmgrubbs.io`.
+
+The GitHub deployment workflow runs the backend test suite and frontend lint and
+build checks before publishing images. Each deployment writes a PostgreSQL
+backup under `SERVER_APP_DIR/backups`, records the running application images,
+and restores those images if the new API or frontend fails health checks. A
+database backup is retained for recovery; migrations are not automatically
+rolled back.
 
 ## Run
 
@@ -94,11 +111,10 @@ agent metadata. Tokens and email addresses are stored only as SHA-256
 fingerprints; passwords, cookies, and raw JWTs are never written to the table.
 
 Credentialed CORS is restricted to the active origins in `auth.allowed_origins`.
-On the first startup after migration, the comma-separated `CORS_ORIGINS` value
-in `backend/.env` bootstraps that table. The current approved production
-origins are `dvaults.johnmgrubbs.io`, `dwatchtower.johnmgrubbs.io`,
-`dscrappy.johnmgrubbs.io`, and `ddd-backend.johnmgrubbs.io`. A database change
-takes effect on the next API startup; wildcard origins are rejected.
+The migration seeds the current approved production origins:
+`dvaults.johnmgrubbs.io`, `dwatchtower.johnmgrubbs.io`,
+`dscrappy.johnmgrubbs.io`, and `ddd-backend.johnmgrubbs.io`. Database changes
+take effect on the next API startup; wildcard and invalid origins are rejected.
 
 ## API Snapshot
 
@@ -127,8 +143,7 @@ FastAPI exposes the generated request and response schemas at `/docs`.
 
 ```bash
 docker compose run --rm --no-deps api python -m unittest discover -s tests -p 'test_*.py'
-docker compose run --rm --no-deps frontend npm run lint
-docker compose run --rm --no-deps frontend npm run build
+(cd frontend && npm ci && npm run lint && npm run build)
 ```
 
 The frontend does not currently have an automated test script or a Compose test profile.
@@ -138,6 +153,5 @@ The frontend does not currently have an automated test script or a Compose test 
 - `backend/services/authorization_codes.py` and `backend/services/login_rate_limit.py` are scaffolding only. They are not mounted by `backend/api/v1/api.py`, and the authorization-code module imports a missing `core.oauth` module.
 - OAuth client, expiry, and login-rate configuration is not used by an active flow.
 - Connected-app and profile-management screens contain placeholder data and disabled controls.
-- Readiness does not probe PostgreSQL or Redis.
 
 These are implementation notes, not supported integration contracts. Add behavioral tests before changing or completing the flows.

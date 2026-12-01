@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim
+FROM node:20-bookworm-slim AS frontend-build
 
 WORKDIR /app
 
@@ -8,8 +8,16 @@ RUN npm ci
 
 COPY . .
 
-RUN test -x node_modules/.bin/vite && test -x node_modules/.bin/eslint
+ARG VITE_AUTH_SERVICE_BACKEND_URL=https://dauth.johnmgrubbs.io
+ENV VITE_AUTH_SERVICE_BACKEND_URL=${VITE_AUTH_SERVICE_BACKEND_URL}
+
+RUN npm run lint && npm run build
+
+FROM nginx:1.27-alpine
+
+COPY --from=frontend-build /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 5173
 
-CMD ["npm", "run", "dev"]
+CMD ["nginx", "-g", "daemon off;"]

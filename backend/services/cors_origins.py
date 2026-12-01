@@ -9,15 +9,8 @@ from models.allowed_origin import AllowedOrigin
 
 async def load_allowed_origins(
     session: AsyncSession,
-    bootstrap_origins: list[str],
 ) -> list[str]:
     rows = list(
         (await session.scalars(select(AllowedOrigin).order_by(AllowedOrigin.id))).all()
     )
-    if not rows:
-        origins = normalize_origins(bootstrap_origins)
-        session.add_all([AllowedOrigin(origin=origin) for origin in origins])
-        await session.commit()
-        return origins
-
     return normalize_origins([row.origin for row in rows if row.is_active])

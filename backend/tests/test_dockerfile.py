@@ -9,6 +9,14 @@ class DockerfileTests(unittest.TestCase):
 
         self.assertIn("s|http://deb.debian.org|https://deb.debian.org|g", contents)
         self.assertIn("Acquire::ForceIPv4=true", contents)
+        self.assertIn('CMD ["/app/entrypoint.sh"]', contents)
+
+    def test_entrypoint_runs_migrations_before_api(self) -> None:
+        entrypoint = Path(__file__).resolve().parents[1] / "entrypoint.sh"
+        contents = entrypoint.read_text(encoding="utf-8")
+
+        self.assertIn("alembic upgrade head", contents)
+        self.assertLess(contents.index("alembic upgrade head"), contents.index("uvicorn"))
 
 
 if __name__ == "__main__":

@@ -13,7 +13,6 @@ class Settings(BaseSettings):
     oauth_login_email_limit: PositiveInt = 5
     oauth_login_ip_limit: PositiveInt = 300
     cookie_key: str
-    cors_origins: str
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

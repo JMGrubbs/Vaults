@@ -123,8 +123,8 @@ PostgreSQL on `5434`. Redis is reachable only on the Compose network as
 | `db-cache` | `redis:7.4-alpine` | None | `auth_redis_cache` | Disables snapshots and append-only persistence; health checked with `redis-cli ping`. |
 | `postgres` | `postgres:17-alpine` | `5434:5432` | `postgres_data` plus the read-only initialization script | Initializes the configured role, database, and `auth` schema on a new data volume; health checked with `pg_isready`. |
 | `postgres-init` | `postgres:17-alpine` | None | Read-only initialization script | Reconciles the application role from the backend `DATABASE_URL` after PostgreSQL is healthy, including for existing data volumes. |
-| `api` | `backend/Dockerfile` | `8002:8000` | Bind mounts `./backend:/app` | Waits for PostgreSQL and Redis, runs Alembic, then starts reload-mode Uvicorn. |
-| `frontend` | `frontend/Dockerfile` | `${VAULTS_FRONTEND_PORT:-5175}:5173` | Self-contained image | Starts the Vite development server after the API is healthy. |
+| `api` | `backend/Dockerfile` | `8002:8000` | Bind mounts `./backend:/app` locally; removed by the deploy override | Waits for PostgreSQL and Redis, runs Alembic, then starts Uvicorn without reload. |
+| `frontend` | `frontend/Dockerfile` | `${VAULTS_FRONTEND_PORT:-5175}:5173` | Self-contained image | Serves the production Vite bundle with Nginx after the API is healthy. |
 
 ```text
 postgres healthy ----> postgres-init completed ----+
@@ -134,9 +134,10 @@ db-cache healthy -----------------------------------+----> api started ----> fro
 The API lifespan opens a shared Redis connection and verifies it with `PING`.
 Failure to connect prevents API startup. Migrations run before Uvicorn. The
 startup sequence loads active rows from `auth.allowed_origins` into the
-credentialed CORS middleware and bootstraps that table from `CORS_ORIGINS` when
-it is empty. Readiness verifies PostgreSQL and Redis and returns `503` when a
-dependency is unavailable.
+credentialed CORS middleware. The migration seeds the approved production
+origins, and startup fails closed if no valid active rows exist. Readiness
+verifies PostgreSQL and Redis and returns `503` when a dependency is
+unavailable.
 
 The PostgreSQL image processes `postgres/init-db.sh` while initializing an
 empty data directory. Compose also runs it through a one-shot `postgres-init`
@@ -145,6 +146,13 @@ starts. That service derives the application role, password, and database from
 the backend `DATABASE_URL`; the script quotes configured identifiers and makes
 the application role the owner of the database and `auth` schema. Alembic also
 retains its defensive `CREATE SCHEMA IF NOT EXISTS auth` behavior.
+
+The production frontend Dockerfile runs `npm ci`, lint, and the Vite production
+build in a Node build stage, then serves `/dist` from Nginx. GitHub Actions runs
+the same checks before publishing images. The deployment workflow creates a
+timestamped PostgreSQL backup before the rollout and restores the previous API
+and frontend images if post-deploy health checks fail. It does not reverse
+Alembic migrations automatically; use the retained backup for database recovery.
 
 ## Backend API
 
@@ -374,8 +382,7 @@ backend `DATABASE_URL` when local files are created.
 
 Important current details:
 
-- CORS uses the active database origin list, bootstrapped from `CORS_ORIGINS`,
-  and enables credentials
+- CORS uses the active database origin list and enables credentials
   only for those exact origins.
 - OAuth client, timeout, and rate-limit settings have no active route consumers.
 
@@ -400,9 +407,9 @@ modules are foundations for future work, not an active OAuth contract.
 `X-Request-ID` response header. It does not honor an incoming request ID or add
 the value to structured logs.
 
-CORS uses an explicit active origin list loaded from `auth.allowed_origins`,
-with `CORS_ORIGINS` in `backend/.env` used only to bootstrap an empty table.
-Credentialed requests are enabled for those origins.
+CORS uses an explicit active origin list loaded from `auth.allowed_origins`.
+Credentialed requests are enabled for those origins; the migration owns the
+initial seed list and the API fails closed if the table has no active rows.
 
 `backend/middleware/auth.py`, `cors.py`, and `logging.py` are empty placeholders.
 
@@ -425,8 +432,7 @@ docker compose run --rm --no-deps api \
   python -m unittest discover -s tests -p 'test_*.py'
 
 # Check frontend source and production bundling
-docker compose run --rm --no-deps frontend npm run lint
-docker compose run --rm --no-deps frontend npm run build
+(cd frontend && npm ci && npm run lint && npm run build)
 ```
 
 The API suite covers route separation, browser-cookie and application-token

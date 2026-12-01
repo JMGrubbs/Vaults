@@ -3,6 +3,7 @@ name: Build and Deploy Vaults
 on:
   push:
     branches:
+      - main
       - master
 
 permissions:
@@ -13,9 +14,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      VITE_AUTH_SERVICE_BACKEND_URL: ${{ vars.VITE_AUTH_SERVICE_BACKEND_URL || 'https://dauth.johnmgrubbs.io' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Run the full backend test suite
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://ci:ci@localhost/ci
+          REDIS_URL: redis://localhost:6379/0
+          SECRET_KEY: ci-test-secret
+          COOKIE_KEY: ci-test-cookie
+        run: python -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build the frontend bundle
+        working-directory: frontend
+        run: npm run build
+
   build-images:
+    needs: validate
     runs-on: ubuntu-latest
     environment: build and deploy
+    env:
+      VITE_AUTH_SERVICE_BACKEND_URL: ${{ vars.VITE_AUTH_SERVICE_BACKEND_URL || 'https://dauth.johnmgrubbs.io' }}
 
     outputs:
       api_image: ${{ steps.images.outputs.api_image }}
@@ -63,6 +117,8 @@ jobs:
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
+          build-args: |
+            VITE_AUTH_SERVICE_BACKEND_URL=${{ env.VITE_AUTH_SERVICE_BACKEND_URL }}
           push: true
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/vaults-frontend:latest
@@ -151,13 +207,52 @@ jobs:
             : "${DOCKERHUB_TOKEN:?DOCKERHUB_TOKEN secret is required}"
             : "${IMAGE_TAG:?GitHub commit tag is required}"
             cd "$SERVER_APP_DIR"
-            for required_file in docker-compose.yaml docker-compose.deploy.yml backend/.env frontend/.env; do
+            for required_file in docker-compose.yaml docker-compose.deploy.yml backend/.env; do
               if [ ! -f "$required_file" ]; then
                 echo "Missing required deployment file: $SERVER_APP_DIR/$required_file" >&2
                 exit 1
               fi
             done
             echo "Deployment files are present"
+
+            BACKUP_DIR="$SERVER_APP_DIR/backups"
+            BACKUP_FILE="$BACKUP_DIR/vaults-$(date -u +%Y%m%dT%H%M%SZ).sql"
+            mkdir -p "$BACKUP_DIR"
+            if docker compose -f docker-compose.yaml -f docker-compose.deploy.yml ps -q postgres | grep -q .; then
+              echo "Creating PostgreSQL backup at $BACKUP_FILE"
+              docker compose -f docker-compose.yaml -f docker-compose.deploy.yml exec -T postgres \
+                sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+                > "$BACKUP_FILE"
+            else
+              echo "No running PostgreSQL container found; the first deployment has no pre-deploy database backup"
+            fi
+
+            COMPOSE_FILES="-f docker-compose.yaml -f docker-compose.deploy.yml"
+            CURRENT_API_CONTAINER="$(docker compose $COMPOSE_FILES ps -q api || true)"
+            CURRENT_FRONTEND_CONTAINER="$(docker compose $COMPOSE_FILES ps -q frontend || true)"
+            PREVIOUS_API_IMAGE=""
+            PREVIOUS_FRONTEND_IMAGE=""
+            if [ -n "$CURRENT_API_CONTAINER" ]; then
+              PREVIOUS_API_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$CURRENT_API_CONTAINER" 2>/dev/null || true)"
+            fi
+            if [ -n "$CURRENT_FRONTEND_CONTAINER" ]; then
+              PREVIOUS_FRONTEND_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$CURRENT_FRONTEND_CONTAINER" 2>/dev/null || true)"
+            fi
+
+            DEPLOY_STARTED=0
+            rollback_deployment() {
+              status=$?
+              if [ "$status" -ne 0 ] && [ "$DEPLOY_STARTED" = "1" ] && [ -n "$PREVIOUS_API_IMAGE" ] && [ -n "$PREVIOUS_FRONTEND_IMAGE" ]; then
+                echo "Deployment failed; restoring previous application images"
+                export VAULTS_API_IMAGE="$PREVIOUS_API_IMAGE"
+                export VAULTS_FRONTEND_IMAGE="$PREVIOUS_FRONTEND_IMAGE"
+                docker compose $COMPOSE_FILES up -d --no-build --remove-orphans || true
+                echo "Database backup remains at $BACKUP_FILE; migrations are not automatically reversed"
+              fi
+              trap - 0
+              exit "$status"
+            }
+            trap rollback_deployment 0
 
             printf '%s' "$DOCKERHUB_TOKEN" | docker login \
               --username "$DOCKERHUB_USERNAME" \
@@ -168,16 +263,16 @@ jobs:
             export VAULTS_API_IMAGE VAULTS_FRONTEND_IMAGE
             echo "Using Vaults API image ${VAULTS_API_IMAGE}"
             echo "Using Vaults frontend image ${VAULTS_FRONTEND_IMAGE}"
-            COMPOSE_FILES="-f docker-compose.yaml -f docker-compose.deploy.yml"
             echo "Validating Compose configuration"
             docker compose $COMPOSE_FILES config --quiet
             echo "Pulling deployment images"
             docker compose $COMPOSE_FILES pull
             echo "Starting Vaults services"
+            DEPLOY_STARTED=1
             docker compose $COMPOSE_FILES up -d --no-build --remove-orphans
             for attempt in $(seq 1 30); do
               if docker compose $COMPOSE_FILES exec -T api curl --fail --silent --show-error \
-                http://localhost:8000/api/v1/health; then
+                http://localhost:8000/api/v1/health/ready; then
                 break
               fi
               if [ "$attempt" -eq 30 ]; then
@@ -186,4 +281,16 @@ jobs:
               fi
               sleep 2
             done
+            for attempt in $(seq 1 30); do
+              if docker compose $COMPOSE_FILES exec -T frontend wget -q -O /dev/null http://127.0.0.1:5173/; then
+                break
+              fi
+              if [ "$attempt" -eq 30 ]; then
+                echo "Frontend health check did not pass after 60 seconds" >&2
+                exit 1
+              fi
+              sleep 2
+            done
+            DEPLOY_STARTED=0
+            trap - 0
             docker compose $COMPOSE_FILES ps

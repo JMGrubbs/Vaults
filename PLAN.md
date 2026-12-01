@@ -52,15 +52,15 @@ client opt-in rather than changing behavior implicitly.
 - Compose now uses a configurable frontend port, defaulting to `5175`, so it
   does not collide with other local applications.
 - `/api/v1/health/ready` now verifies PostgreSQL and Redis.
-- The API Compose command runs Uvicorn with `--reload`; the frontend runs the
-  Vite development server, which is not a production deployment posture.
+- The API Compose command runs Uvicorn without `--reload`; production serves
+  the frontend bundle from Nginx, while local source checks still use Vite.
 - The backend contains direct login/profile `print()` calls that expose user
   email addresses in logs.
 - Frontend styling mixes older gray/purple scaffold styles with newer dark
   dashboard styles. `App.css` is unused, while `index.css` still contains
   Vite scaffold rules.
-- Frontend dependencies are lockfile-pinned, but the image uses `npm install`
-  rather than deterministic `npm ci`.
+- Frontend dependencies are lockfile-pinned and the production image uses
+  deterministic `npm ci`.
 
 ## Workstreams
 
@@ -77,7 +77,7 @@ verification notes as implementation proceeds.
 - Keep changes scoped and add behavioral tests before changing runtime
   behavior.
 
-### 2. Environment-backed CORS — [x]
+### 2. Database-backed CORS allowlist — [x]
 
 - Add a required `cors_origins` setting to `backend/core/config.py`.
 - Parse comma-separated values with whitespace trimming.
@@ -85,13 +85,10 @@ verification notes as implementation proceeds.
 - Reject malformed values and non-string entries at startup.
 - Configure `CORSMiddleware` from the parsed list; remove the wildcard.
 - Keep credentialed cookies enabled and use explicit methods/headers.
-- Store the four approved origins in `backend/.env` and keep the tracked
-  examples synchronized without including secrets.
-- Persist the active origin allowlist in PostgreSQL and load it during API
+- Persist the four approved origins in PostgreSQL and load them during API
   startup so origin changes can be managed as data rather than requiring code
-  changes. Use the environment value only as the controlled bootstrap value
-  for the initial database record; fail closed if the stored list is missing or
-  invalid.
+  or environment changes. Seed the initial rows through an Alembic migration
+  and fail closed if the stored list is missing or invalid.
 - Add tests for allowed origins, credentialed preflight, disallowed origins,
   whitespace, JSON arrays, and the absence of wildcard configuration.
 - Add migration and startup tests proving the database origin list is validated
@@ -116,15 +113,16 @@ verification notes as implementation proceeds.
 
 - Separate development and production startup commands, removing `--reload`
   from production.
-- Use `npm ci` in the frontend image.
+- Use `npm ci`, lint, and a production build in the frontend image, then serve
+  the generated bundle from Nginx.
 - Add useful API and frontend health checks.
 - Make frontend startup depend on API health where appropriate.
 - Keep the documented `5175` frontend port configurable through
   `VAULTS_FRONTEND_PORT` for hosts where another service already uses it.
-- Verify that changing `backend/.env` requires an API restart/redeployment and
-  that the API receives the bootstrap allowlist at runtime. Verify that a
-  database origin update is picked up on the next API startup.
+- Verify that a database origin update is picked up on the next API startup.
 - Review migrations, restart policies, and graceful shutdown behavior.
+- Run backend tests and frontend lint/build in GitHub Actions before publishing
+  images.
 
 ### 5. Frontend authentication and runtime stability — [x]
 
@@ -169,8 +167,7 @@ docker compose run --rm --no-deps api python -m unittest discover -s tests -p 't
 Frontend checks:
 
 ```bash
-docker compose run --rm --no-deps frontend npm run lint
-docker compose run --rm --no-deps frontend npm run build
+(cd frontend && npm ci && npm run lint && npm run build)
 ```
 
 Runtime checks:
@@ -192,13 +189,17 @@ Browser/API verification will cover:
 - application-token login and authenticated calls;
 - readiness behavior during dependency failure;
 - responsive layout, keyboard access, and visible loading/error states.
+- Deployment verification will cover a timestamped PostgreSQL backup, previous
+  image capture, API and frontend health checks, and application-image rollback
+  on failed rollout. Database migrations remain forward-only during automatic
+  rollback; the backup is retained for manual recovery.
 
 ### 8. Documentation updates — [x]
 
 Update `README.md` and `APP_STRUCTURE_BLUEPRINT.md` to document:
 
-- exact environment-backed CORS behavior;
-- database-backed origin management and bootstrap behavior;
+- exact database-backed CORS behavior;
+- database-backed origin management and migration seed behavior;
 - the four approved origins;
 - the authoritative `backend/.env` runtime source;
 - corrected published ports;
@@ -226,19 +227,28 @@ No commit or push should be made until explicitly requested.
 
 ### 2026-11-30
 
-- Implemented explicit credentialed CORS with the approved origin bootstrap
-  list and database-backed active origins.
-- Added the `auth.allowed_origins` migration and startup loading/validation.
+- Implemented explicit credentialed CORS with database-backed active origins.
+- Added the `auth.allowed_origins` table, migration seed, and startup
+  loading/validation; CORS no longer depends on `backend/.env`.
+- Added an executable API deployment entrypoint that runs `alembic upgrade
+  head` before starting Uvicorn for both Compose and direct image deployments.
+- Updated the GitHub deployment workflow to run on `main` as well as `master`,
+  run the full backend suite plus frontend lint/build before image publishing,
+  use the image entrypoint, and wait for dependency-aware API and frontend
+  readiness after the rollout.
 - Made readiness verify PostgreSQL and Redis.
 - Added SQLAlchemy pool health settings, graceful engine disposal, safer Redis
   lifecycle handling, and removed sensitive login/profile print statements.
-- Made Compose startup wait for API health, removed API reload mode, added a
-  frontend health check, made the frontend port configurable, and switched the
-  frontend image to Debian slim for native Vite binding compatibility.
+- Made Compose startup wait for API health, removed API reload mode, added API
+  and frontend health checks, made the frontend port configurable, and changed
+  the frontend image to a multi-stage static Nginx build.
+- Added a pre-deploy PostgreSQL dump and automatic application-image rollback
+  when post-deploy health checks fail. Backups are retained because database
+  migrations are not automatically reversed.
 - Added frontend URL validation, request cancellation, a top-level error
   boundary, and refreshed the navigation, auth, home, and global Tailwind
   styling.
-- Verified 21 backend tests, frontend lint, frontend production bundling,
+- Verified the full backend suite, frontend lint, frontend production bundling,
   Compose configuration, database migration/startup, readiness, frontend
   health, and live CORS behavior for all four approved origins plus a rejected
   origin.

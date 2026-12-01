@@ -30,14 +30,10 @@ class FakeSession:
 class DatabaseCorsOriginTests(unittest.IsolatedAsyncioTestCase):
     async def test_bootstraps_empty_table_from_environment_origins(self):
         session = FakeSession([])
-        origins = await load_allowed_origins(
-            session,
-            ["https://dvaults.johnmgrubbs.io", "https://dwatchtower.johnmgrubbs.io"],
-        )
-
-        self.assertEqual(origins, ["https://dvaults.johnmgrubbs.io", "https://dwatchtower.johnmgrubbs.io"])
-        self.assertEqual([item.origin for item in session.added], origins)
-        self.assertTrue(session.committed)
+        with self.assertRaises(ValueError):
+            await load_allowed_origins(session)
+        self.assertEqual(session.added, [])
+        self.assertFalse(session.committed)
 
     async def test_returns_only_active_database_origins(self):
         session = FakeSession([
@@ -45,7 +41,7 @@ class DatabaseCorsOriginTests(unittest.IsolatedAsyncioTestCase):
             SimpleNamespace(origin="https://old.example.test", is_active=False),
         ])
 
-        origins = await load_allowed_origins(session, ["https://bootstrap.example.test"])
+        origins = await load_allowed_origins(session)
 
         self.assertEqual(origins, ["https://dvaults.johnmgrubbs.io"])
         self.assertFalse(session.committed)
