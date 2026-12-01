@@ -17,7 +17,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     env:
-      VITE_AUTH_SERVICE_BACKEND_URL: ${{ vars.VITE_AUTH_SERVICE_BACKEND_URL || 'https://dauth.johnmgrubbs.io' }}
+      VITE_AUTH_SERVICE_BACKEND_URL: ${{ vars.VITE_AUTH_SERVICE_BACKEND_URL || 'https://auth.johnmgrubbs.io' }}
 
     steps:
       - name: Checkout repository
@@ -69,7 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: build and deploy
     env:
-      VITE_AUTH_SERVICE_BACKEND_URL: ${{ vars.VITE_AUTH_SERVICE_BACKEND_URL || 'https://dauth.johnmgrubbs.io' }}
+      VITE_AUTH_SERVICE_BACKEND_URL: ${{ vars.VITE_AUTH_SERVICE_BACKEND_URL || 'https://auth.johnmgrubbs.io' }}
 
     outputs:
       api_image: ${{ steps.images.outputs.api_image }}
