@@ -61,7 +61,7 @@ Use `docker compose down` only when stopping the project is intended. Never add 
 - API settings require `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, and `COOKIE_KEY`; `ALGORITHM` and token lifetime have defaults.
 - Browser code reads `VITE_AUTH_SERVICE_BACKEND_URL`. Every `VITE_` value is public and must never contain a secret.
 - OAuth-related environment names exist but do not imply a working OAuth flow.
-- Credentialed CORS uses the comma-separated `CORS_ORIGINS` setting; keep it restricted to exact browser origins.
+- Credentialed CORS loads active exact browser origins from `auth.allowed_origins`; keep migrations restricted to approved browser origins and never use wildcards.
 
 ## Current Authentication Contract
 

@@ -55,8 +55,9 @@ is started through Compose or by another container runtime.
 The production frontend image builds the Vite bundle during the image build and
 serves the resulting files with Nginx. Set the public
 `VITE_AUTH_SERVICE_BACKEND_URL` build argument to the API URL used by the
-deployed browser; the image default and GitHub Actions environment-variable
-fallback are `https://dauth.johnmgrubbs.io`.
+deployed browser; the GitHub Actions repository or environment variable
+`VITE_AUTH_SERVICE_BACKEND_URL` should be set to `https://auth.johnmgrubbs.io`; the
+workflow fallback uses that same live API URL.
 
 The GitHub deployment workflow runs the backend test suite and frontend lint and
 build checks before publishing images. Each deployment writes a PostgreSQL
@@ -111,10 +112,14 @@ agent metadata. Tokens and email addresses are stored only as SHA-256
 fingerprints; passwords, cookies, and raw JWTs are never written to the table.
 
 Credentialed CORS is restricted to the active origins in `auth.allowed_origins`.
-The migration seeds the current approved production origins:
-`dvaults.johnmgrubbs.io`, `dwatchtower.johnmgrubbs.io`,
-`dscrappy.johnmgrubbs.io`, and `ddd-backend.johnmgrubbs.io`. Database changes
-take effect on the next API startup; wildcard and invalid origins are rejected.
+The migrations seed the approved browser origins:
+`vaults.johnmgrubbs.io`, `watchtower.johnmgrubbs.io`, and
+`scrappy.johnmgrubbs.io`, while retaining the existing `d*` staging origins.
+Database changes take effect on the next API startup. Credentialed requests
+keep `allow_credentials` enabled and support `GET`, `POST`, `PUT`, `PATCH`,
+`DELETE`, and `OPTIONS` with the frontend's `Accept`, `Authorization`,
+`Content-Type`, `Origin`, `X-Requested-With`, and `token` headers. Wildcard,
+invalid, and API-only origins are not accepted as browser origins.
 
 ## API Snapshot
 
