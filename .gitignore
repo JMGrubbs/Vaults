@@ -216,3 +216,6 @@ __marimo__/
 frontend/node_modules/
 frontend/dist/
 frontend/coverage/
+
+# doc files.
+# AGENTS.md
