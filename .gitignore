@@ -218,4 +218,6 @@ frontend/dist/
 frontend/coverage/
 
 # doc files.
-# AGENTS.md
+AGENTS.md
+APP_STRUCTURE_BLUEPRINT.md
+PLAN.md

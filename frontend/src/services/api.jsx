@@ -1,12 +1,13 @@
 import axios from "axios";
 
-const AUTH_URL = import.meta.env.VITE_AUTH_SERVICE_BACKEND_URL?.trim();
+const AUTH_URL = import.meta.env.VITE_BACKEND_URL;
+console.log("AUTH_URL:", AUTH_URL);
 
 export const apiConfigError = (() => {
   if (!AUTH_URL) return "The authentication service URL is not configured.";
   try {
     const url = new URL(AUTH_URL);
-    if (!['http:', 'https:'].includes(url.protocol)) {
+    if (!["http:", "https:"].includes(url.protocol)) {
       return "The authentication service URL must use HTTP or HTTPS.";
     }
   } catch {
