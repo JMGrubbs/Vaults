@@ -1,0 +1,10 @@
+[run]
+branch = True
+source = api,auth,cache,core,db,main,middleware,models,repositories,schemas,services
+omit =
+    services/authorization_codes.py
+    services/login_rate_limit.py
+
+[report]
+show_missing = True
+fail_under = 80.1

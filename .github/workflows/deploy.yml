@@ -34,7 +34,7 @@ jobs:
 
       - name: Install backend dependencies
         working-directory: backend
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -r requirements.txt -r requirements-test.txt
 
       - name: Run the full backend test suite
         working-directory: backend
@@ -43,7 +43,9 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
           SECRET_KEY: ci-test-secret
           COOKIE_KEY: ci-test-cookie
-        run: python -m unittest discover -s tests -p 'test_*.py'
+        run: |
+          python -m coverage run -m unittest discover -s tests -p 'test_*.py'
+          python -m coverage report
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -60,12 +62,45 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
+      - name: Run frontend tests with coverage
+        working-directory: frontend
+        run: npm run test:coverage
+
       - name: Build the frontend bundle
         working-directory: frontend
         run: npm run build
 
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install browser test dependencies
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Start disposable test stack
+        run: docker compose -f docker-compose.e2e.yml up -d --build --wait
+      - name: Run browser journey
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: Verify application-attributed login rows
+        run: |
+          count=$(docker compose -f docker-compose.e2e.yml exec -T postgres \
+            psql -U vaults_e2e -d vaults_e2e -Atc \
+            "SELECT count(*) FROM auth.login_logs WHERE application_origin = 'http://localhost:15175' AND login_surface = 'vault'")
+          test "$count" -ge 2
+      - name: Stop disposable test stack
+        if: always()
+        run: docker compose -f docker-compose.e2e.yml down
+
   build-images:
-    needs: validate
+    needs: [validate, e2e]
     runs-on: ubuntu-latest
     environment: build and deploy
     env:
@@ -295,6 +330,9 @@ jobs:
               fi
               sleep 2
             done
+
+            echo "Verifying the production database is at Alembic head"
+            docker compose $COMPOSE_FILES exec -T api alembic current --check-heads
 
             for attempt in $(seq 1 30); do
               if docker compose $COMPOSE_FILES exec -T frontend wget -q -O /dev/null http://127.0.0.1:5173/; then

@@ -104,6 +104,26 @@ Vault frontend code does not call this namespace.
 Both logout routes store the JWT ID (`jti`) in PostgreSQL and Redis. Vault
 logout also deletes its browser cookie. Active user profiles are cached in
 Redis for five minutes and invalidated by account-administration changes.
+Revocation checks PostgreSQL when Redis has no cached entry, so a Redis restart
+does not restore a revoked token.
+
+Successful Vault and application logins also create a row in `auth.login_logs`.
+The row contains the user ID, login time, request ID, login route type, and a
+validated `Origin` when one is supplied. The origin identifies the
+calling application for reporting; server-to-server callers that omit it are
+recorded with no application origin. The table does not contain passwords,
+cookies, or raw JWTs. New sign-ins also store the JWT ID and expiry so the
+account portal can end active application sessions. Earlier login rows remain
+visible as history but have no revocable token ID. `Origin` is request
+metadata, not proof of application identity, and is never used for authorization.
+
+The Vault account portal stores editable display name, phone number, location,
+job title, organization, and time zone in `auth.user_profiles`. Changing an
+email address or password requires the current password. The Apps screen lists
+real application sign-ins grouped by supplied origin; ending sessions revokes
+their active Vaults tokens. It does not delete data held by an application or
+prevent a new sign-in with valid credentials. Two-factor setup and cross-app
+data permissions are not part of the current service contract.
 
 Authentication activity is recorded in `auth.auth_events`. It tracks successful
 and failed sign-ins, authenticated token use, logout, and successful Vault
@@ -132,6 +152,10 @@ All application routes are mounted below `/api/v1`.
 | `POST` | `/vault/auth/login` | Validate credentials and set the Vault session cookie. |
 | `GET` | `/vault/auth/me`, `/vault/auth/token-check`, `/vault/auth/is-admin` | Read or validate the cookie-authenticated Vault session. |
 | `POST` | `/vault/auth/logout` | Revoke the Vault session and delete its cookie. |
+| `GET`, `PATCH` | `/vault/account` | Read or update the cookie-authenticated account profile. |
+| `POST` | `/vault/account/password` | Change the password after verifying the current password. |
+| `GET` | `/vault/account/apps` | List this user's application sign-ins and active session counts. |
+| `POST` | `/vault/account/apps/disconnect` | Revoke this user's active tokens for one recorded origin. |
 | `POST` | `/auth/login` | Validate application credentials and return the token response. |
 | `GET`, `POST` | `/auth/me` | Return the application user from a token header. |
 | `GET` | `/auth/token-check`, `/auth/is-admin` | Validate the application token. |
@@ -147,16 +171,37 @@ FastAPI exposes the generated request and response schemas at `/docs`.
 ## Tests
 
 ```bash
-docker compose run --rm --no-deps api python -m unittest discover -s tests -p 'test_*.py'
-(cd frontend && npm ci && npm run lint && npm run build)
+(cd backend && python -m pip install -r requirements.txt -r requirements-test.txt)
+(cd backend && DATABASE_URL='postgresql+asyncpg://test:test@localhost/test' \
+  REDIS_URL='redis://localhost:6379/0' \
+  SECRET_KEY='test-only-signing-key-longer-than-thirty-two-bytes' \
+  COOKIE_KEY='test-session' \
+  python -m coverage run -m unittest discover -s tests -p 'test_*.py' && python -m coverage report)
+(cd frontend && npm ci && npm run test:coverage && npm run lint && npm run build)
 ```
 
-The frontend does not currently have an automated test script or a Compose test profile.
+The backend suite includes HTTP auth journeys, object validation, account administration,
+cache behavior, and existing regression tests. Its coverage gate is above 80% for active
+API code; the unmounted OAuth scaffolding is excluded. The frontend suite checks API
+wrappers, session state, forms, protected navigation, profile editing, and app sessions.
+All four frontend coverage metrics must exceed 80%.
+
+The browser test uses its own temporary PostgreSQL database, Redis instance, and API on
+port `18002`. It starts a Vite browser server on port `15175` and leaves the normal Vaults
+Compose project untouched. Run it with:
+
+```bash
+docker compose -f docker-compose.e2e.yml up -d --build --wait
+(cd frontend && npm run test:e2e)
+docker compose -f docker-compose.e2e.yml down
+```
 
 ## Current Limitations
 
 - `backend/services/authorization_codes.py` and `backend/services/login_rate_limit.py` are scaffolding only. They are not mounted by `backend/api/v1/api.py`, and the authorization-code module imports a missing `core.oauth` module.
 - OAuth client, expiry, and login-rate configuration is not used by an active flow.
-- Connected-app and profile-management screens contain placeholder data and disabled controls.
+- Application attribution uses the caller-supplied `Origin` header. Sign-ins
+  without it are shown as unattributed, and pre-session-tracking sign-ins have
+  no token ID to revoke.
 
 These are implementation notes, not supported integration contracts. Add behavioral tests before changing or completing the flows.

@@ -160,6 +160,12 @@ export function AuthProvider({ children }) {
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
+  const refreshUser = useCallback(async () => {
+    const response = await getCurrentUser();
+    setUser(response.username || null);
+    return response;
+  }, []);
+
   useEffect(() => {
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
 
@@ -180,16 +186,17 @@ export function AuthProvider({ children }) {
         setAuthError(null);
 
         const response = await getCurrentUser({ signal: controller.signal });
+        if (controller.signal.aborted) return;
         if (response.username) {
           setUser(response.username);
         } else {
           setUser(null);
         }
       } catch (error) {
-        if (error?.code === "ERR_CANCELED") return;
+        if (controller.signal.aborted || error?.code === "ERR_CANCELED") return;
         setUser(null);
       } finally {
-        setAuthLoading(false);
+        if (!controller.signal.aborted) setAuthLoading(false);
       }
     };
 
@@ -208,6 +215,7 @@ export function AuthProvider({ children }) {
       isAuthenticated: !!user,
       authLoading,
       clearAuthError,
+      refreshUser,
     }),
     [
       user,
@@ -218,6 +226,7 @@ export function AuthProvider({ children }) {
       hasPermission,
       authLoading,
       clearAuthError,
+      refreshUser,
     ]
   );
 

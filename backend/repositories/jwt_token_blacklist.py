@@ -5,8 +5,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.jwt_token_blacklist import JwtTokenBlacklist
+from core.config import settings
 from cache.helpers import CacheHelper
 from cache.dependencies import get_cache_helper
+from schemas.database import BlacklistedTokenData, BlacklistedTokenKey
 
 
 async def is_token_blacklisted_db(
@@ -17,7 +19,16 @@ async def is_token_blacklisted_db(
     blacklisted_token_in_cache = await cache.get_json(f"blacklisted_token:{jti}")
     if blacklisted_token_in_cache is not None:
         return True
-    return False
+    result = await session.execute(
+        select(JwtTokenBlacklist.id).where(JwtTokenBlacklist.token == jti)
+    )
+    if result.scalar_one_or_none() is None:
+        return False
+    await cache.set_json(
+        f"blacklisted_token:{jti}", True,
+        ttl=settings.access_token_expire_minutes * 60,
+    )
+    return True
 
 
 async def load_recent_blacklisted_tokens(
@@ -30,19 +41,23 @@ async def load_recent_blacklisted_tokens(
         select(JwtTokenBlacklist.token).where(JwtTokenBlacklist.blacklisted_at >= cutoff_time)
     )
     for row in result.fetchall():
-        blacklisted_result = row[0]
+        blacklisted_result = BlacklistedTokenKey(token=row[0]).token
         blacklisted_result = await cache.set_json(f"blacklisted_token:{blacklisted_result}", True, ttl=minutes * 60)
 
     return True
 
 
 async def insert_blacklisted_token(session: AsyncSession, jti: str, cache: CacheHelper) -> bool:
-    new_entry = JwtTokenBlacklist(token=jti, blacklisted_at=datetime.now(timezone.utc))
+    data = BlacklistedTokenData(token=jti, blacklisted_at=datetime.now(timezone.utc))
+    new_entry = JwtTokenBlacklist(**data.model_dump(exclude_none=True))
     try:
         session.add(new_entry)
         await session.commit()
     except IntegrityError:
         await session.rollback()
-    add_blacklisted_token_to_cache = await cache.set_json(f"blacklisted_token:{jti}", True, ttl=60 * 60)
+    add_blacklisted_token_to_cache = await cache.set_json(
+        f"blacklisted_token:{jti}", True,
+        ttl=settings.access_token_expire_minutes * 60,
+    )
     assert add_blacklisted_token_to_cache, "Failed to add blacklisted token to cache"
     return True

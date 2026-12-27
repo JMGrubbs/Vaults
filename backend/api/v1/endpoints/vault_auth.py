@@ -17,6 +17,7 @@ from db.dependencies import get_session
 from models.user import User
 from repositories.user import login_user
 from repositories.auth_events import record_auth_event
+from schemas.responses import AdminStatusResponse, MessageResponse, RegistrationSuccess, TokenCheckResponse
 from schemas.user import AuthorizedUser, UserCreate, UserLogin, UserSchema
 from services.user_registration import RegistrationConflict, register_user
 
@@ -29,7 +30,7 @@ CREDENTIALS_EXCEPTION = HTTPException(
 router = APIRouter(tags=["vault-auth"])
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post("/register", status_code=status.HTTP_201_CREATED, response_model=RegistrationSuccess)
 async def register_route(
     request: Request,
     new_user: UserCreate,
@@ -107,7 +108,7 @@ async def read_me_route(
     return AuthorizedUser(username=current_user.email)
 
 
-@router.get("/token-check")
+@router.get("/token-check", response_model=TokenCheckResponse)
 async def token_check_route(
     current_user: UserSchema = Depends(get_current_vault_user),
 ) -> dict[str, Any]:
@@ -117,7 +118,7 @@ async def token_check_route(
     }
 
 
-@router.post("/logout")
+@router.post("/logout", response_model=MessageResponse)
 async def logout_route(
     response: Response,
     revoked: bool = Depends(blacklist_vault_token),
@@ -132,7 +133,7 @@ async def logout_route(
     return {"message": "Successfully logged out"}
 
 
-@router.get("/is-admin")
+@router.get("/is-admin", response_model=AdminStatusResponse)
 async def is_admin_route(
     current_user: UserSchema = Depends(get_current_vault_user),
 ) -> dict[str, bool]:

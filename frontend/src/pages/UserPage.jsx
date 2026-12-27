@@ -1,176 +1,232 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { getCurrentUser } from "../services/User";
+import {
+  accountError, changePassword, getAccount, getAppSessions, updateAccount,
+} from "../services/Account";
 
-const profileFields = [
-  { label: "Display name", value: "Add your name" },
-  { label: "Email address", key: "email", value: "Add your email" },
-  { label: "Phone number", value: "Add a phone number" },
-  { label: "Location", value: "Add your location" },
-  { label: "Job title", value: "Add your job title" },
-  { label: "Organization", value: "Add your organization" },
+const fields = [
+  ["display_name", "Display name"],
+  ["email", "Email address"],
+  ["phone_number", "Phone number"],
+  ["location", "Location"],
+  ["job_title", "Job title"],
+  ["organization", "Organization"],
+  ["time_zone", "Time zone"],
 ];
 
-const connectedApps = [
-  { name: "Your first application", description: "Connected application details will appear here.", status: "Placeholder", initials: "01" },
-  { name: "Another application", description: "Add services that use this account for secure sign-in.", status: "Placeholder", initials: "02" },
-];
+const emptyForm = {
+  display_name: "", email: "", phone_number: "", location: "",
+  job_title: "", organization: "", time_zone: "UTC", current_password: "",
+};
+
+function originName(origin) {
+  if (!origin) return "Unattributed application";
+  try { return new URL(origin).host; } catch { return origin; }
+}
+
+function formatDate(value, timeZone = "UTC") {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium", timeStyle: "short", timeZone,
+  }).format(new Date(value));
+}
 
 function SectionHeading({ eyebrow, title, description, action }) {
-  return (
-    <div className="flex flex-col gap-4 border-b border-white/10 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-purple-300">{eyebrow}</p>
-        <h2 className="mt-1 text-xl font-semibold text-white">{title}</h2>
-        {description && <p className="mt-1 text-sm text-slate-400">{description}</p>}
-      </div>
-      {action && (
-        <button type="button" disabled title="Connect this action when profile editing is implemented." className="w-fit cursor-not-allowed rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-400">
-          {action}
-        </button>
-      )}
+  return <div className="flex flex-col gap-4 border-b border-white/10 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-purple-300">{eyebrow}</p>
+      <h2 className="mt-1 text-xl font-semibold text-white">{title}</h2>
+      {description && <p className="mt-1 text-sm text-slate-400">{description}</p>}
     </div>
-  );
+    {action}
+  </div>;
 }
 
 export default function UserPage() {
-  const { user, isAuthenticated } = useAuth();
-  const [apiData, setApiData] = useState(null);
-  const [apiLoading, setApiLoading] = useState(true);
-  const [apiError, setApiError] = useState(null);
+  const { user, refreshUser } = useAuth();
+  const [account, setAccount] = useState(null);
+  const [apps, setApps] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState("");
+  const [appsError, setAppsError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [formSuccess, setFormSuccess] = useState("");
+  const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+  const [passwordSaving, setPasswordSaving] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-
-    const fetchUserData = async () => {
-      try {
-        const data = await getCurrentUser({ signal: controller.signal });
-        if (active) setApiData(data);
-      } catch (error) {
-        if (error?.code === "ERR_CANCELED") return;
-        if (active) setApiError(error?.response?.data?.detail || "Profile details could not be refreshed.");
-      } finally {
-        if (active) setApiLoading(false);
-      }
-    };
-
-    fetchUserData();
-    return () => {
-      active = false;
-      controller.abort();
-    };
+  const timeZones = useMemo(() => {
+    const supported = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    return ["UTC", ...supported.filter((zone) => zone !== "UTC")];
   }, []);
 
-  const profile = useMemo(() => {
-    const contextUser = typeof user === "object" && user ? user : {};
-    const username = apiData?.username || apiData?.email || contextUser.username || contextUser.email || (typeof user === "string" ? user : "") || "Your name";
-    const email = apiData?.email || contextUser.email || "Add your email";
+  useEffect(() => {
+    const controller = new AbortController();
+    getAccount({ signal: controller.signal })
+      .then(setAccount)
+      .catch((error) => {
+        if (error?.code !== "ERR_CANCELED") setApiError(accountError(error, "Profile details could not be refreshed."));
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    getAppSessions({ signal: controller.signal })
+      .then(setApps)
+      .catch((error) => {
+        if (error?.code !== "ERR_CANCELED") setAppsError(accountError(error, "Application activity could not be loaded."));
+      });
+    return () => controller.abort();
+  }, []);
 
-    return {
-      username,
-      email,
-      initials: username === "Your name" ? "YN" : username.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join(""),
-      role: apiData?.is_admin ? "Administrator" : "Member",
-    };
-  }, [apiData, user]);
+  const email = account?.email || (typeof user === "string" ? user : user?.email) || "";
+  const name = account?.display_name || email || "Your account";
+  const initials = name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "VA";
 
-  return (
-    <div className="min-h-[calc(100vh-4rem)] bg-slate-950 text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-16 h-96 bg-[radial-gradient(circle_at_25%_0%,rgba(147,51,234,0.2),transparent_55%)]" />
+  const startEditing = () => {
+    setForm({
+      display_name: account?.display_name || "", email: account?.email || email,
+      phone_number: account?.phone_number || "", location: account?.location || "",
+      job_title: account?.job_title || "", organization: account?.organization || "",
+      time_zone: account?.time_zone || "UTC", current_password: "",
+    });
+    setFormError("");
+    setFormSuccess("");
+    setEditing(true);
+  };
 
-      <main className="relative mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-        {apiError && (
-          <div role="alert" className="mb-6 rounded-xl border border-amber-400/20 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
-            {apiError} Showing saved account information instead.
+  const saveProfile = async (event) => {
+    event.preventDefault();
+    const changedEmail = form.email.trim().toLowerCase() !== account?.email;
+    if (changedEmail && !form.current_password) {
+      setFormError("Enter your current password to change your email address.");
+      return;
+    }
+    setSaving(true);
+    setFormError("");
+    try {
+      const payload = { ...form };
+      if (!changedEmail) {
+        delete payload.email;
+        delete payload.current_password;
+      }
+      const updated = await updateAccount(payload);
+      setAccount(updated);
+      setEditing(false);
+      setFormSuccess("Profile saved.");
+      if (changedEmail) await refreshUser();
+    } catch (error) {
+      setFormError(accountError(error, "Profile could not be saved."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const savePassword = async (event) => {
+    event.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+    if (passwords.next !== passwords.confirm) {
+      setPasswordError("New passwords do not match.");
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      await changePassword(passwords.current, passwords.next);
+      setPasswords({ current: "", next: "", confirm: "" });
+      setPasswordSuccess("Password updated.");
+    } catch (error) {
+      setPasswordError(accountError(error, "Password could not be updated."));
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  return <div className="min-h-[calc(100vh-4rem)] bg-slate-950 text-white">
+    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+      {apiError && <p role="alert" className="mb-5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">{apiError} Showing session identity only.</p>}
+      <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+        <div className="h-24 bg-gradient-to-r from-purple-800 to-indigo-700" />
+        <div className="flex flex-col gap-4 px-6 pb-6 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex items-end gap-4">
+            <div className="-mt-7 flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border-4 border-slate-900 bg-slate-800 text-xl font-semibold text-purple-200">{loading ? "…" : initials}</div>
+            <div className="min-w-0"><h1 className="break-all text-2xl font-semibold sm:text-3xl">{loading ? "Loading profile…" : name}</h1><p className="mt-1 text-sm text-slate-400">{account?.is_admin ? "Administrator" : "Member"} · Account profile</p></div>
           </div>
-        )}
-
-        <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/90 shadow-2xl shadow-purple-950/20">
-          <div className="h-32 bg-gradient-to-r from-purple-700 via-violet-600 to-indigo-600 sm:h-40" />
-          <div className="px-6 pb-7 sm:px-8">
-            <div className="-mt-12 flex flex-col gap-5 sm:-mt-14 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-                <div className="flex h-24 w-24 items-center justify-center rounded-2xl border-4 border-slate-900 bg-slate-800 text-2xl font-semibold text-purple-200 shadow-xl sm:h-28 sm:w-28">
-                  {apiLoading ? "…" : profile.initials}
-                </div>
-                <div className="pb-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-3xl font-semibold tracking-tight">{apiLoading ? "Loading profile…" : profile.username}</h1>
-                    <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-xs font-medium text-emerald-300">{isAuthenticated ? "Active" : "Inactive"}</span>
-                  </div>
-                  <p className="mt-1 text-sm text-slate-400">{profile.role} · Account profile</p>
-                </div>
-              </div>
-              <button type="button" disabled title="Connect this action when profile editing is implemented." className="w-fit cursor-not-allowed rounded-lg bg-purple-500/50 px-5 py-2.5 text-sm font-semibold text-purple-100">Edit profile</button>
-            </div>
-          </div>
-        </section>
-
-        <div className="mt-6 grid gap-6 lg:grid-cols-[1.55fr_0.8fr]">
-          <div className="space-y-6">
-            <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/80">
-              <SectionHeading eyebrow="Personal information" title="About you" description="Basic information associated with your account." action="Edit details" />
-              <dl className="grid gap-px bg-white/10 sm:grid-cols-2">
-                {profileFields.map((field) => (
-                  <div key={field.label} className="bg-slate-900 px-6 py-5">
-                    <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{field.label}</dt>
-                    <dd className={`mt-2 text-sm ${field.key === "email" ? "text-slate-200" : "italic text-slate-500"}`}>
-                      {field.key === "email" ? profile.email : field.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-
-            <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/80">
-              <SectionHeading eyebrow="Applications" title="Connected apps" description="Applications that use this account for sign-in." action="Manage apps" />
-              <div className="divide-y divide-white/10">
-                {connectedApps.map((app) => (
-                  <article key={app.name} className="flex items-center gap-4 px-6 py-5">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-400/10 font-mono text-xs font-semibold text-purple-300">{app.initials}</div>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="font-medium text-slate-200">{app.name}</h3>
-                      <p className="mt-1 text-sm text-slate-500">{app.description}</p>
-                    </div>
-                    <span className="hidden rounded-full border border-white/10 px-2.5 py-1 text-xs text-slate-500 sm:block">{app.status}</span>
-                  </article>
-                ))}
-              </div>
-            </section>
-          </div>
-
-          <aside className="space-y-6">
-            <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/80">
-              <SectionHeading eyebrow="Account" title="Security" />
-              <div className="space-y-5 px-6 py-6">
-                <div>
-                  <div className="flex justify-between gap-4 text-sm"><span className="text-slate-300">Password</span><span className="text-emerald-300">Configured</span></div>
-                  <p className="mt-1 text-xs text-slate-500">Add password management here later.</p>
-                </div>
-                <div className="border-t border-white/10 pt-5">
-                  <div className="flex justify-between gap-4 text-sm"><span className="text-slate-300">Two-factor authentication</span><span className="text-amber-300">Not configured</span></div>
-                  <p className="mt-1 text-xs text-slate-500">Reserve this area for stronger account protection.</p>
-                </div>
-              </div>
-            </section>
-
-            <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/80">
-              <SectionHeading eyebrow="Preferences" title="Experience" />
-              <dl className="space-y-4 px-6 py-6 text-sm">
-                <div className="flex justify-between gap-4"><dt className="text-slate-400">Language</dt><dd className="text-slate-200">English</dd></div>
-                <div className="flex justify-between gap-4"><dt className="text-slate-400">Time zone</dt><dd className="italic text-slate-500">Add later</dd></div>
-                <div className="flex justify-between gap-4"><dt className="text-slate-400">Theme</dt><dd className="text-slate-200">Dark</dd></div>
-              </dl>
-            </section>
-
-            <section className="rounded-2xl border border-dashed border-purple-400/30 bg-purple-400/5 p-6">
-              <p className="text-sm font-medium text-purple-200">Ready for your data</p>
-              <p className="mt-2 text-sm leading-6 text-slate-400">Placeholder values are intentionally visible so you can connect profile editing, preferences, and application data later.</p>
-            </section>
-          </aside>
+          {!editing && account && <button type="button" onClick={startEditing} className="rounded-lg bg-purple-500 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-400">Edit profile</button>}
         </div>
-      </main>
-    </div>
-  );
+      </section>
+
+      {formSuccess && <p role="status" className="mt-5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">{formSuccess}</p>}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+        <div className="space-y-6">
+          <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+            <SectionHeading eyebrow="Personal information" title={editing ? "Edit profile" : "About you"} description="Information saved with your Vaults account."
+              action={!editing && account && <button type="button" onClick={startEditing} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-200 hover:bg-white/10">Edit details</button>} />
+            {editing ? <form onSubmit={saveProfile} className="grid gap-4 p-6 sm:grid-cols-2">
+              {fields.filter(([key]) => key !== "time_zone").map(([key, label]) => <label key={key} className="block text-sm text-slate-300">
+                <span className="mb-1.5 block">{label}</span>
+                <input type={key === "email" ? "email" : key === "phone_number" ? "tel" : "text"} value={form[key]}
+                  maxLength={key === "phone_number" ? 40 : 120} required={key === "email"}
+                  onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))}
+                  className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-white focus:border-purple-400 focus:outline-none" />
+              </label>)}
+              <label className="block text-sm text-slate-300"><span className="mb-1.5 block">Time zone</span>
+                <select value={form.time_zone} onChange={(event) => setForm((current) => ({ ...current, time_zone: event.target.value }))}
+                  className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-white focus:border-purple-400 focus:outline-none">
+                  {timeZones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
+                </select>
+              </label>
+              {form.email.trim().toLowerCase() !== account?.email && <label className="block text-sm text-slate-300"><span className="mb-1.5 block">Current password to change email</span>
+                <input type="password" autoComplete="current-password" required value={form.current_password}
+                  onChange={(event) => setForm((current) => ({ ...current, current_password: event.target.value }))}
+                  className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-white focus:border-purple-400 focus:outline-none" />
+              </label>}
+              {formError && <p role="alert" className="text-sm text-rose-300 sm:col-span-2">{formError}</p>}
+              <div className="flex gap-3 sm:col-span-2">
+                <button type="submit" disabled={saving} className="rounded-lg bg-purple-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{saving ? "Saving…" : "Save changes"}</button>
+                <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-200">Cancel</button>
+              </div>
+            </form> : <dl className="grid gap-px bg-white/10 sm:grid-cols-2">{fields.map(([key, label]) => <div key={key} className={`${key === "time_zone" ? "sm:col-span-2" : ""} bg-slate-900 px-6 py-4`}>
+              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</dt>
+              <dd className="mt-2 text-sm text-slate-200">{account?.[key] || (key === "email" ? email : "Not provided")}</dd>
+            </div>)}</dl>}
+          </section>
+
+          <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+            <SectionHeading eyebrow="Applications" title="Recent app sign-ins" description="Applications that used this account to sign in."
+              action={<Link to="/apps" className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-200 hover:bg-white/10">Manage apps</Link>} />
+            {appsError ? <p role="alert" className="p-6 text-sm text-amber-200">{appsError}</p> : apps.length ?
+              <ul className="divide-y divide-white/10">{apps.slice(0, 3).map((app) => <li key={app.origin ?? "unknown"} className="flex items-center justify-between gap-4 px-6 py-4 text-sm">
+                <span className="min-w-0 break-all text-slate-200">{originName(app.origin)}</span>
+                <span className="shrink-0 text-xs text-slate-500">{formatDate(app.last_sign_in, account?.time_zone)}</span>
+              </li>)}</ul> : <p className="p-6 text-sm text-slate-400">No application sign-ins recorded yet.</p>}
+          </section>
+        </div>
+
+        <aside className="space-y-6">
+          <section className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+            <SectionHeading eyebrow="Account" title="Password" description="Update the password used to sign in." />
+            <form onSubmit={savePassword} className="space-y-4 p-6">
+              {[["current", "Current password", "current-password"], ["next", "New password", "new-password"], ["confirm", "Confirm new password", "new-password"]].map(([key, label, autoComplete]) =>
+                <label key={key} className="block text-sm text-slate-300"><span className="mb-1.5 block">{label}</span>
+                  <input type="password" required minLength={key === "current" ? undefined : 8} autoComplete={autoComplete}
+                    value={passwords[key]} onChange={(event) => setPasswords((current) => ({ ...current, [key]: event.target.value }))}
+                    className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-white focus:border-purple-400 focus:outline-none" />
+                </label>)}
+              <p className="text-xs text-slate-500">Use at least 8 characters with a letter, number, and symbol.</p>
+              {passwordError && <p role="alert" className="text-sm text-rose-300">{passwordError}</p>}
+              {passwordSuccess && <p role="status" className="text-sm text-emerald-300">{passwordSuccess}</p>}
+              <button type="submit" disabled={passwordSaving} className="rounded-lg border border-white/15 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-white/10 disabled:opacity-60">{passwordSaving ? "Updating…" : "Update password"}</button>
+            </form>
+          </section>
+          <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+            <h2 className="text-lg font-semibold text-white">Application sessions</h2>
+            <p className="mt-2 text-sm text-slate-400">{apps.reduce((count, app) => count + app.active_sessions, 0)} active session(s) across your applications.</p>
+            <Link to="/apps" className="mt-4 inline-block text-sm font-medium text-purple-300 hover:text-purple-200">Review sign-ins and end sessions →</Link>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>;
 }

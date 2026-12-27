@@ -1,0 +1,50 @@
+name: vaults-e2e
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: vaults_e2e
+      POSTGRES_PASSWORD: vaults_e2e_only
+      POSTGRES_DB: vaults_e2e
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vaults_e2e -d vaults_e2e"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  db-cache:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  api:
+    image: vaults-api
+    build: ./backend
+    entrypoint: []
+    volumes:
+      - ./backend:/app:ro
+    environment:
+      DATABASE_URL: postgresql+asyncpg://vaults_e2e:vaults_e2e_only@postgres:5432/vaults_e2e
+      REDIS_URL: redis://db-cache:6379/0
+      SECRET_KEY: vaults-e2e-only-signing-key-at-least-thirty-two-bytes
+      COOKIE_KEY: vaults_e2e_session
+    command: ["sh", "-c", "alembic upgrade head && python -m tests.seed_e2e_origin && uvicorn main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "127.0.0.1:18002:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-cache:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/api/v1/health/ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 30

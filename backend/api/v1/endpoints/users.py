@@ -15,10 +15,11 @@ from repositories.user import (
 )
 from db.dependencies import get_session
 from services.user_registration import RegistrationConflict, register_user
+from schemas.responses import MessageResponse, RegistrationSuccess
 
 router = APIRouter(tags=["users"])
 
-@router.post("/create")
+@router.post("/create", response_model=RegistrationSuccess | MessageResponse)
 async def create_new_user_route(
     new_user: UserCreate,
     session: AsyncSession = Depends(get_session),
@@ -29,25 +30,24 @@ async def create_new_user_route(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.delete("/delete")
+@router.delete("/delete", response_model=MessageResponse)
 async def delete_user_route(
     subject_user: DeleteUser,
     current_user: UserSchema = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     cache: CacheHelper = Depends(get_cache_helper),
 ) -> dict[str, str]:
-    if current_user.is_admin:
-        subject_user_profile = await get_user_by_email(session, subject_user.email)
-        if subject_user_profile is not None:
-            await delete_user(session, subject_user_profile)
-            await invalidate_user_profile(str(subject_user_profile.id), cache)
-            return {"message": f"User {subject_user.email} has been deleted"}
-    else:
-        return {"message": "User with this email does not exist"}
-    raise HTTPException(status_code=403, detail="Only admins can delete other users")
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Only admins can delete other users")
+    subject_user_profile = await get_user_by_email(session, subject_user.email)
+    if subject_user_profile is None:
+        raise HTTPException(status_code=404, detail="User with this email does not exist")
+    await delete_user(session, subject_user_profile)
+    await invalidate_user_profile(str(subject_user_profile.id), cache)
+    return {"message": f"User {subject_user.email} has been deleted"}
 
 
-@router.post("/deactivate")
+@router.post("/deactivate", response_model=MessageResponse)
 async def deactivate_user_route(
     current_user: UserSchema = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -61,7 +61,7 @@ async def deactivate_user_route(
     return {"message": f"User {deactivated_user.email} is being deleted..."}
 
 
-@router.post("/make-admin")
+@router.post("/make-admin", response_model=MessageResponse)
 async def make_admin_route(
     subject_user: DeleteUser,
     current_user: UserSchema = Depends(get_current_user),

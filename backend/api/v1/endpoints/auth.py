@@ -15,6 +15,7 @@ from db.dependencies import get_session
 from models.user import User
 from repositories.user import login_user
 from repositories.auth_events import record_auth_event
+from schemas.responses import AdminStatusResponse, MessageResponse, TokenCheckResponse
 from schemas.user import AuthorizedUserInternal, UserLogin, UserSchema
 
 CREDENTIALS_EXCEPTION = HTTPException(
@@ -76,7 +77,7 @@ async def read_me_route(
     )
 
 
-@router.get("/token-check")
+@router.get("/token-check", response_model=TokenCheckResponse)
 async def token_check_route(
     current_user: UserSchema = Depends(get_current_app_user),
 ) -> dict[str, Any]:
@@ -86,21 +87,21 @@ async def token_check_route(
     }
 
 
-@router.post("/logout")
+@router.post("/logout", response_model=MessageResponse)
 async def logout_route(
     revoked: bool = Depends(blacklist_app_token),
 ) -> dict[str, str]:
     return {"message": "Successfully logged out"}
 
 
-@router.post("/blacklist")
+@router.post("/blacklist", response_model=MessageResponse)
 async def blacklist_route(
     revoked: bool = Depends(blacklist_app_token),
 ) -> dict[str, str]:
     return {"message": "Token blacklisted"}
 
 
-@router.get("/is-admin")
+@router.get("/is-admin", response_model=AdminStatusResponse)
 async def is_admin_route(
     current_user: UserSchema = Depends(get_current_app_user),
 ) -> dict[str, bool]:
