@@ -58,6 +58,10 @@ serves the resulting files with Nginx. Set the public
 deployed browser; the GitHub Actions repository or environment variable
 `VITE_AUTH_SERVICE_BACKEND_URL` should be set to `https://auth.johnmgrubbs.io`; the
 workflow fallback uses that same live API URL.
+The frontend Dockerfile accepts this build argument before Vite bundles the app.
+From the repository root, run `bash tests/verify_frontend_image_config.sh` to
+confirm the built image includes the configured API URL. CI runs this check
+before publishing images.
 
 The GitHub deployment workflow runs the backend test suite and frontend lint and
 build checks before publishing images. Each deployment writes a PostgreSQL
@@ -117,9 +121,14 @@ account portal can end active application sessions. Earlier login rows remain
 visible as history but have no revocable token ID. `Origin` is request
 metadata, not proof of application identity, and is never used for authorization.
 
-The Vault account portal stores editable display name, phone number, location,
-job title, organization, and time zone in `auth.user_profiles`. Changing an
-email address or password requires the current password. The Apps screen lists
+The Vault account portal stores editable display name, first and last name,
+pronouns, birthday, city, country, bio, website, phone number, location, job title, organization, time zone,
+preferred language (English or Spanish), and theme (dark, light, or system) in
+`auth.user_profiles`. Language controls the document locale and date formatting;
+portal interface text remains English. The system theme follows the device's
+color setting. Private profile photos are stored in `auth.user_profile_photos` and
+accept PNG, JPEG, or WebP files up to 2 MB. Changing an email address or password
+requires the current password. The Apps screen lists
 real application sign-ins grouped by supplied origin; ending sessions revokes
 their active Vaults tokens. It does not delete data held by an application or
 prevent a new sign-in with valid credentials. Two-factor setup and cross-app
@@ -153,6 +162,7 @@ All application routes are mounted below `/api/v1`.
 | `GET` | `/vault/auth/me`, `/vault/auth/token-check`, `/vault/auth/is-admin` | Read or validate the cookie-authenticated Vault session. |
 | `POST` | `/vault/auth/logout` | Revoke the Vault session and delete its cookie. |
 | `GET`, `PATCH` | `/vault/account` | Read or update the cookie-authenticated account profile. |
+| `GET`, `PUT`, `DELETE` | `/vault/account/photo` | Read, upload, or remove the authenticated user's private profile photo. |
 | `POST` | `/vault/account/password` | Change the password after verifying the current password. |
 | `GET` | `/vault/account/apps` | List this user's application sign-ins and active session counts. |
 | `POST` | `/vault/account/apps/disconnect` | Revoke this user's active tokens for one recorded origin. |

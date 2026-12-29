@@ -10,6 +10,24 @@ export async function updateAccount(changes) {
   return response.data;
 }
 
+export function profilePhotoUrl(version = 0) {
+  const url = new URL("/api/v1/vault/account/photo", api.defaults.baseURL);
+  url.searchParams.set("v", String(version));
+  return url.toString();
+}
+
+export async function uploadProfilePhoto(file) {
+  const form = new FormData();
+  form.append("photo", file);
+  const response = await api.put("/api/v1/vault/account/photo", form);
+  return response.data;
+}
+
+export async function deleteProfilePhoto() {
+  const response = await api.delete("/api/v1/vault/account/photo");
+  return response.data;
+}
+
 export async function changePassword(currentPassword, newPassword) {
   const response = await api.post("/api/v1/vault/account/password", {
     current_password: currentPassword,

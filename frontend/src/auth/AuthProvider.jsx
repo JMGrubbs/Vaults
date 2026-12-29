@@ -16,6 +16,8 @@ import {
 
 import { loginUser, registerUser, logoutUser } from "../services/AuthService";
 import { getCurrentUser } from "../services/User";
+import { getAccount } from "../services/Account";
+import { applyPreferences } from "../preferences";
 
 const AuthContext = createContext(null);
 
@@ -43,6 +45,26 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+  const [accountPreferences, setAccountPreferences] = useState({ language: "en", theme: "dark", time_zone: "UTC" });
+
+  const applyAccountPreferences = useCallback((account = {}) => {
+    applyPreferences(account);
+    setAccountPreferences({
+      language: account.language || "en", theme: account.theme || "dark", time_zone: account.time_zone || "UTC",
+    });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (!user) {
+      applyAccountPreferences();
+    } else {
+      getAccount({ signal: controller.signal })
+        .then((account) => { if (!controller.signal.aborted) applyAccountPreferences(account); })
+        .catch(() => { if (!controller.signal.aborted) applyAccountPreferences(); });
+    }
+    return () => controller.abort();
+  }, [user, applyAccountPreferences]);
 
   const login = useCallback(async ({ email, password }) => {
     try {
@@ -216,6 +238,8 @@ export function AuthProvider({ children }) {
       authLoading,
       clearAuthError,
       refreshUser,
+      accountPreferences,
+      applyAccountPreferences,
     }),
     [
       user,
@@ -227,6 +251,8 @@ export function AuthProvider({ children }) {
       authLoading,
       clearAuthError,
       refreshUser,
+      accountPreferences,
+      applyAccountPreferences,
     ]
   );
 

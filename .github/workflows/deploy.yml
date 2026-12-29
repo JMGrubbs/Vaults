@@ -70,6 +70,9 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: Verify frontend image API configuration
+        run: bash tests/verify_frontend_image_config.sh
+
   e2e:
     runs-on: ubuntu-latest
     steps:

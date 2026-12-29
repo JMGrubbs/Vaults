@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+ARG VITE_AUTH_SERVICE_BACKEND_URL
 RUN npm run lint && npm run build
 
 # Stage 2: Serve with Nginx on port 5173

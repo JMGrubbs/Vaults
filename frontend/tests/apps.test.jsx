@@ -8,6 +8,9 @@ vi.mock("../src/services/Account", () => ({
   getAppSessions: vi.fn(), endAppSessions: vi.fn(),
   accountError: (_error, fallback) => fallback,
 }));
+vi.mock("../src/auth/AuthProvider", () => ({
+  useAuth: () => ({ accountPreferences: { language: "en", time_zone: "UTC" } }),
+}));
 
 const signIns = [
   { origin: "https://notes.example.com", last_sign_in: "2026-12-25T12:00:00Z", sign_in_count: 3, active_sessions: 2, recent_sign_ins: ["2026-12-25T12:00:00Z"] },

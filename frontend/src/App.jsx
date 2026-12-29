@@ -31,10 +31,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200">
-      <header className="border-b border-white/10 bg-slate-950/90 backdrop-blur">
+      <header className="border-b border-white/15 bg-slate-950/95 backdrop-blur">
         <nav aria-label="Primary navigation" className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-8">
-            <Link to="/about" className="shrink-0 text-lg font-semibold tracking-tight text-white hover:text-blue-300">Vaults</Link>
+            <Link to="/about" aria-label="Vaults" className="flex shrink-0 items-center gap-2.5 text-lg font-semibold tracking-tight text-white hover:text-orange-300">
+              <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center bg-orange-500 font-serif text-xl italic text-[#21140b]">V</span>
+              <span className="hidden min-[380px]:inline">Vaults</span>
+            </Link>
             <div className="hidden items-center gap-1 md:flex">
               {isAuthenticated && <Link to="/apps" className="px-3 py-2 text-sm text-slate-400 hover:text-white">Apps</Link>}
               <Link to="/about" className="px-3 py-2 text-sm text-slate-400 hover:text-white">About</Link>
@@ -43,13 +46,13 @@ export default function App() {
           <div className="flex items-center gap-2">
             {isAuthenticated ? (
               <>
-                <Link to="/user" className="hidden max-w-48 truncate px-3 py-2 text-sm text-slate-400 hover:text-white sm:block">{user}</Link>
+                <Link to="/user" className="max-w-48 truncate px-2 py-2 text-sm text-slate-400 hover:text-white sm:px-3"><span className="sm:hidden">Account</span><span className="hidden sm:inline">{user}</span></Link>
                 <button type="button" onClick={logout} className="border border-white/15 px-3.5 py-2 text-sm font-medium text-slate-200 hover:border-rose-300/40 hover:bg-rose-400/10 hover:text-rose-200">Log out</button>
               </>
             ) : (
               <>
                 <Link to="/auth/login" className="px-3.5 py-2 text-sm font-medium text-slate-300 hover:text-white">Sign in</Link>
-                <Link to="/auth/register" className="bg-blue-500 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-400">Create account</Link>
+                <Link to="/auth/register" aria-label="Create account" className="bg-orange-500 px-3.5 py-2 text-sm font-medium hover:bg-orange-400"><span className="sm:hidden">Create</span><span className="hidden sm:inline">Create account</span></Link>
               </>
             )}
           </div>

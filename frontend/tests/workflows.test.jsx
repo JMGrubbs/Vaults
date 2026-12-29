@@ -9,7 +9,9 @@ import ProtectedRoute from "../src/components/ProtectedRoute";
 import ErrorBoundary from "../src/components/ErrorBoundary";
 import { loginUser, logoutUser, registerUser } from "../src/services/AuthService";
 import { getCurrentUser } from "../src/services/User";
-import { changePassword, getAccount, getAppSessions, updateAccount } from "../src/services/Account";
+import {
+  changePassword, deleteProfilePhoto, getAccount, getAppSessions, updateAccount, uploadProfilePhoto,
+} from "../src/services/Account";
 
 vi.mock("../src/services/AuthService", () => ({
   loginUser: vi.fn(), logoutUser: vi.fn(), registerUser: vi.fn(),
@@ -18,6 +20,8 @@ vi.mock("../src/services/User", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("../src/services/Account", () => ({
   getAccount: vi.fn(), getAppSessions: vi.fn(), updateAccount: vi.fn(),
   changePassword: vi.fn(), endAppSessions: vi.fn(),
+  uploadProfilePhoto: vi.fn(), deleteProfilePhoto: vi.fn(),
+  profilePhotoUrl: (version) => `http://localhost:8002/api/v1/vault/account/photo?v=${version}`,
   accountError: (error, fallback) => error?.response?.data?.detail || fallback,
 }));
 
@@ -40,6 +44,8 @@ beforeEach(() => {
   getAppSessions.mockResolvedValue([]);
   updateAccount.mockResolvedValue({ email: "person@example.com", is_admin: false, display_name: "Ada Lovelace", time_zone: "UTC" });
   changePassword.mockResolvedValue({ message: "Password updated" });
+  uploadProfilePhoto.mockResolvedValue({ has_photo: true });
+  deleteProfilePhoto.mockResolvedValue({ has_photo: false });
 });
 
 test("protected profile redirects to sign in and returns there after login", async () => {
@@ -110,6 +116,21 @@ test("an existing session loads the profile with its account details", async () 
   expect(screen.getByText(/Administrator · Account profile/)).toBeTruthy();
 });
 
+test("app activity uses the saved language and time zone for sign-in dates", async () => {
+  const signIn = "2026-12-20T15:00:00Z";
+  getCurrentUser.mockResolvedValue({ username: "person@example.com" });
+  getAccount.mockResolvedValue({ email: "person@example.com", language: "es", theme: "dark", time_zone: "Europe/Madrid" });
+  getAppSessions.mockResolvedValue([{
+    origin: "https://notes.example.com", last_sign_in: signIn,
+    sign_in_count: 1, active_sessions: 1, recent_sign_ins: [signIn],
+  }]);
+  showApp("/apps");
+  const date = new Intl.DateTimeFormat("es", {
+    dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Madrid",
+  }).format(new Date(signIn));
+  expect(await screen.findByText(`Last sign-in ${date}`)).toBeTruthy();
+});
+
 test("profile refresh failure displays a fallback message", async () => {
   getCurrentUser.mockResolvedValue({ username: "person@example.com" });
   getAccount.mockRejectedValue(new Error("offline"));
@@ -131,6 +152,54 @@ test("profile editing saves account fields through the API", async () => {
   expect(screen.getByRole("heading", { name: "Ada Lovelace" })).toBeTruthy();
 });
 
+test("extended profile and display preferences save and apply after session restore", async () => {
+  getCurrentUser.mockResolvedValue({ username: "person@example.com" });
+  getAccount.mockResolvedValue({ email: "person@example.com", is_admin: false, language: "en", theme: "dark", time_zone: "UTC" });
+  updateAccount.mockResolvedValue({
+    email: "person@example.com", is_admin: false, given_name: "Ada", family_name: "Lovelace",
+    bio: "Mathematician", website_url: "https://example.org/ada", language: "es", theme: "light", time_zone: "UTC",
+    pronouns: "she/her", date_of_birth: "1815-12-10", city: "London", country: "United Kingdom",
+  });
+  const user = userEvent.setup();
+  showApp("/user");
+  await user.click(await screen.findByRole("button", { name: "Edit profile" }));
+  await user.type(screen.getByLabelText("First name"), "Ada");
+  await user.type(screen.getByLabelText("Last name"), "Lovelace");
+  await user.type(screen.getByLabelText("Bio"), "Mathematician");
+  await user.type(screen.getByLabelText("Website"), "https://example.org/ada");
+  await user.type(screen.getByLabelText("Pronouns"), "she/her");
+  await user.type(screen.getByLabelText("Birthday"), "1815-12-10");
+  await user.type(screen.getByLabelText("City"), "London");
+  await user.type(screen.getByLabelText("Country"), "United Kingdom");
+  await user.selectOptions(screen.getByLabelText("Language"), "es");
+  await user.selectOptions(screen.getByLabelText("Theme"), "light");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Profile saved.");
+  expect(updateAccount).toHaveBeenCalledWith(expect.objectContaining({
+    given_name: "Ada", family_name: "Lovelace", bio: "Mathematician",
+    website_url: "https://example.org/ada", language: "es", theme: "light",
+    pronouns: "she/her", date_of_birth: "1815-12-10", city: "London", country: "United Kingdom",
+  }));
+  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(document.documentElement.lang).toBe("es");
+  expect(screen.getByRole("link", { name: "https://example.org/ada" }).href).toBe("https://example.org/ada");
+});
+
+test("a profile photo can be uploaded, displayed, and removed", async () => {
+  getCurrentUser.mockResolvedValue({ username: "person@example.com" });
+  getAccount.mockResolvedValue({ email: "person@example.com", is_admin: false, has_photo: false, time_zone: "UTC" });
+  const user = userEvent.setup();
+  showApp("/user");
+  await user.click(await screen.findByRole("button", { name: "Edit profile" }));
+  const photo = new File([new Uint8Array([137, 80, 78, 71])], "avatar.png", { type: "image/png" });
+  await user.upload(screen.getByLabelText("Profile photo"), photo);
+  expect(uploadProfilePhoto).toHaveBeenCalledWith(photo);
+  expect(await screen.findByRole("img", { name: "Profile photo" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove photo" }));
+  await waitFor(() => expect(deleteProfilePhoto).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("img", { name: "Profile photo" })).toBeNull();
+});
+
 test("changing an email requires the current password and refreshes the session name", async () => {
   const changedEmail = "new@example.com";
   getCurrentUser.mockResolvedValueOnce({ username: "person@example.com" })
@@ -146,7 +215,7 @@ test("changing an email requires the current password and refreshes the session 
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Profile saved.");
   expect(updateAccount).toHaveBeenCalledWith(expect.objectContaining({ email: changedEmail, current_password: "Valid1!Password" }));
-  expect(screen.getByRole("link", { name: changedEmail })).toBeTruthy();
+  expect(screen.getByRole("link", { name: (name) => name.endsWith(changedEmail) })).toBeTruthy();
 });
 
 test("profile save and app activity errors are shown without losing the editor", async () => {

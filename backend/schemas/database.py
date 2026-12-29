@@ -1,10 +1,10 @@
 """Validated shapes at the SQLAlchemy persistence boundary."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 AuthEventType = Literal[
@@ -30,11 +30,27 @@ class UserRecord(NewUserRecord):
 class UserProfileData(DatabaseSchema):
     user_id: uuid.UUID
     display_name: str | None = None
+    given_name: str | None = None
+    family_name: str | None = None
+    bio: str | None = None
+    website_url: str | None = None
+    pronouns: str | None = None
+    date_of_birth: date | None = None
+    city: str | None = None
+    country: str | None = None
     phone_number: str | None = None
     location: str | None = None
     job_title: str | None = None
     organization: str | None = None
     time_zone: str = "UTC"
+    language: Literal["en", "es"] = "en"
+    theme: Literal["dark", "light", "system"] = "dark"
+
+
+class UserProfilePhotoData(DatabaseSchema):
+    user_id: uuid.UUID
+    content: bytes = Field(max_length=2 * 1024 * 1024)
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
 
 
 class AllowedOriginData(DatabaseSchema):

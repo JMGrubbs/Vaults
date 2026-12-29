@@ -1,19 +1,24 @@
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.security import hash_password, verify_password
 from models.user_profile import UserProfile
+from models.user_profile_photo import UserProfilePhoto
 from repositories.user import get_user_by_email, get_user_by_id
-from schemas.account import AccountDetails, AccountUpdate, PasswordChange
-from schemas.database import UserProfileData
+from schemas.account import AccountDetails, AccountUpdate, PasswordChange, ProfilePhotoData
+from schemas.database import UserProfileData, UserProfilePhotoData
 from schemas.user import UserSchema
 
 
-PROFILE_FIELDS = ("display_name", "phone_number", "location", "job_title", "organization", "time_zone")
+PROFILE_FIELDS = (
+    "display_name", "given_name", "family_name", "bio", "website_url",
+    "pronouns", "date_of_birth", "city", "country", "phone_number", "location",
+    "job_title", "organization", "time_zone", "language", "theme",
+)
 
 
 async def _get_profile(session: AsyncSession, user_id: str) -> UserProfile | None:
@@ -29,7 +34,37 @@ async def _get_profile(session: AsyncSession, user_id: str) -> UserProfile | Non
 async def read_account(session: AsyncSession, user: UserSchema) -> AccountDetails:
     profile = await _get_profile(session, user.id)
     details = UserProfileData.model_validate(profile).model_dump(exclude={"user_id"}) if profile else {}
-    return AccountDetails(email=user.email, is_admin=user.is_admin, **details)
+    photo_result = await session.execute(
+        select(UserProfilePhoto.user_id).where(UserProfilePhoto.user_id == uuid.UUID(user.id))
+    )
+    return AccountDetails(email=user.email, is_admin=user.is_admin,
+                          has_photo=photo_result.scalar_one_or_none() is not None, **details)
+
+
+async def read_profile_photo(session: AsyncSession, user_id: str) -> ProfilePhotoData:
+    record = await session.get(UserProfilePhoto, uuid.UUID(user_id))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Profile photo not found")
+    validated = UserProfilePhotoData.model_validate(record)
+    return ProfilePhotoData(content=validated.content, content_type=validated.content_type)
+
+
+async def save_profile_photo(session: AsyncSession, user_id: str, photo: ProfilePhotoData) -> None:
+    record = await session.get(UserProfilePhoto, uuid.UUID(user_id))
+    if record is None:
+        record = UserProfilePhoto(user_id=uuid.UUID(user_id), content=photo.content,
+                                  content_type=photo.content_type)
+    else:
+        record.content = photo.content
+        record.content_type = photo.content_type
+    UserProfilePhotoData.model_validate(record)
+    session.add(record)
+    await session.commit()
+
+
+async def delete_profile_photo(session: AsyncSession, user_id: str) -> None:
+    await session.execute(delete(UserProfilePhoto).where(UserProfilePhoto.user_id == uuid.UUID(user_id)))
+    await session.commit()
 
 
 async def update_account(
@@ -53,7 +88,7 @@ async def update_account(
     if profile_changes:
         profile = await _get_profile(session, current_user.id)
         if profile is None:
-            profile = UserProfile(user_id=uuid.UUID(current_user.id), time_zone="UTC")
+            profile = UserProfile(user_id=uuid.UUID(current_user.id), time_zone="UTC", language="en", theme="dark")
         for field, value in profile_changes.items():
             setattr(profile, field, value)
         UserProfileData.model_validate(profile)

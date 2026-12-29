@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { Buffer } from "node:buffer";
 
 test("register, restore session, sign out, and sign back in through the real API", async ({ page }) => {
   const email = `vaults-e2e-${Date.now()}@example.com`;
@@ -47,13 +48,42 @@ test("profile settings, password changes, and app session revocation persist", a
 
   await page.getByRole("button", { name: "Edit profile" }).click();
   await page.getByLabel("Display name").fill("Ada Lovelace");
+  await page.getByLabel("First name").fill("Ada");
+  await page.getByLabel("Last name").fill("Lovelace");
+  await page.getByLabel("Pronouns").fill("she/her");
+  await page.getByLabel("Birthday").fill("1815-12-10");
+  await page.getByLabel("City", { exact: true }).fill("London");
+  await page.getByLabel("Country").fill("United Kingdom");
+  await page.getByLabel("Bio").fill("Mathematician and writer");
+  await page.getByLabel("Website").fill("https://example.org/ada");
+  await page.getByLabel("Profile photo").setInputFiles({
+    name: "avatar.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9sWNJkQAAAAASUVORK5CYII=", "base64"),
+  });
+  await expect(page.getByText("Profile photo saved.")).toBeVisible();
   await page.getByLabel("Location").fill("London");
   await page.getByLabel("Time zone").selectOption("Europe/London");
+  await page.getByLabel("Language").selectOption("es");
+  await page.getByLabel("Theme").selectOption("light");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("lang", "es");
+  await expect(page.locator("section.bg-slate-900").first()).toHaveCSS("background-color", "rgb(255, 250, 240)");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
-  await expect(page.getByText("London", { exact: true })).toBeVisible();
+  await expect(page.getByText("London", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("she/her")).toBeVisible();
+  await expect(page.getByText("United Kingdom")).toBeVisible();
+  await expect(page.getByText("Mathematician and writer")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Profile photo" })).toBeVisible();
+  await expect.poll(() => page.getByRole("img", { name: "Profile photo" }).evaluate((image) => image.naturalWidth)).toBe(1);
+  const privatePhoto = await request.get("http://localhost:18002/api/v1/vault/account/photo");
+  expect(privatePhoto.status()).toBe(401);
+  await expect(page.getByRole("link", { name: "https://example.org/ada" })).toHaveAttribute("href", "https://example.org/ada");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.goto("/apps");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   const otherRegistration = await request.post("http://localhost:18002/api/v1/vault/auth/register", {
     data: { email: otherEmail, password },
@@ -85,6 +115,12 @@ test("profile settings, password changes, and app session revocation persist", a
   expect(otherAfter.status()).toBe(200);
 
   await page.goto("/user");
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await page.getByRole("button", { name: "Remove photo" }).click();
+  await expect(page.getByText("Profile photo removed.")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Profile photo" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("img", { name: "Profile photo" })).toHaveCount(0);
   await page.getByLabel("Current password").fill("wrong-password");
   await page.getByLabel("New password", { exact: true }).fill(newPassword);
   await page.getByLabel("Confirm new password").fill(newPassword);
