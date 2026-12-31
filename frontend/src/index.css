@@ -2,8 +2,8 @@
 
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #dbe4f0;
-  background: #0b1120;
+  color: #e7e5e4;
+  background: #181716;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -12,15 +12,13 @@
 
 * { box-sizing: border-box; }
 
-html { background: #0b1120; }
+html { background: #181716; }
 
 body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
-  background:
-    radial-gradient(circle at 50% -20%, rgba(37, 99, 235, 0.16), transparent 38rem),
-    #0b1120;
+  background: #181716;
 }
 
 button, input { font: inherit; }
@@ -30,8 +28,19 @@ button, a, input {
 }
 
 :focus-visible {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid #fb923c;
   outline-offset: 3px;
+}
+
+input, textarea { caret-color: #fb923c; }
+::selection { background: #9a3412; color: #fff7ed; }
+
+@media (max-width: 767px) {
+  .portal-nav { flex-wrap: wrap; column-gap: 8px; row-gap: 0; padding-top: 12px; }
+  .portal-nav-main { display: contents; }
+  .portal-nav-actions { margin-left: auto; }
+  .portal-nav-links { display: flex; width: 100%; overflow-x: auto; border-top: 1px solid #57534e; padding: 4px 0; }
+  .portal-nav-links a { display: inline-flex; min-height: 40px; flex: none; align-items: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
